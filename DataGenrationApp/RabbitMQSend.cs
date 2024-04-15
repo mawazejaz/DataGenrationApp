@@ -27,6 +27,7 @@ namespace RabbitMQNameSpce
                                   arguments: null);
         }
 
+
         public void SendMessage(string message)
         {
             message = "TimeNow :: " + DateTime.UtcNow + " ::  " + message;
@@ -35,7 +36,7 @@ namespace RabbitMQNameSpce
                                   routingKey: "hello",
                                   basicProperties: null,
                                   body: body);
-            Console.WriteLine($" [x] Sent {message}");
+          //  Console.WriteLine($" [x] Sent {message}");
         }
 
         public void CloseConnection()

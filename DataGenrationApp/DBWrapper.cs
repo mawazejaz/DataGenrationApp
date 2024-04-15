@@ -27,12 +27,21 @@ namespace DataGenrationApp
         public void Execute(int count = 1)
         {
             var users = _userService.GetUsers(count);
-            foreach (var user in users)
+            var countuser = 1;
+			Console.WriteLine("-----------------------------------------------------------------------");
+			Console.WriteLine("--No---------Email----------Size-------Time");
+			foreach (var user in users)
             {
+                user.Sendtime = DateTime.UtcNow;
                 var serializedMessage = JsonConvert.SerializeObject(user);
                 var size = Encoding.UTF8.GetByteCount(serializedMessage);
                 var res = _dataService.InsertData(new DataQueuing { Info = serializedMessage, Size = size });
-                _rabbitMQService.SendMessage(serializedMessage);
+
+				user.Sendtime = DateTime.UtcNow;
+				var serializedMessage1 = JsonConvert.SerializeObject(user);
+				var size1 = Encoding.UTF8.GetByteCount(serializedMessage1);
+				Console.WriteLine($"--{countuser++}---------{user.Email}----------{size1}-------{user.Sendtime}----");
+				_rabbitMQService.SendMessage(serializedMessage1);
             }
         }
     }
