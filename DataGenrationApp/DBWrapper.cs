@@ -24,12 +24,12 @@ namespace DataGenrationApp
             _userService = userService;
             _dataService = dataService;
         }
-        public void Execute(int count = 1)
+        public void Execute(int count = 100)
         {
             var users = _userService.GetUsers(count);
             var countuser = 1;
-			Console.WriteLine("-----------------------------------------------------------------------");
-			Console.WriteLine("--No---------Email----------Size-------Time");
+			Console.WriteLine("---------------------------------------------------------------------------------");
+			Console.WriteLine("--No--------------Email----------------------Size---------------------Time-------");
 			foreach (var user in users)
             {
                 user.Sendtime = DateTime.UtcNow;
