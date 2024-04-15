@@ -23,4 +23,5 @@ var serviceProvider = new ServiceCollection()
 
 
 var dbMapper = serviceProvider.GetRequiredService<DBWrapper>();
-dbMapper.Execute();
+await Task.Run(() => dbMapper.Execute());
+

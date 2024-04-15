@@ -29,7 +29,6 @@ namespace RabbitMQNameSpce
 
         public void SendMessage(string message)
         {
-            message = "TimeNow :: " + DateTime.UtcNow + " ::  " + message;
             var body = Encoding.UTF8.GetBytes(message);
             _channel.BasicPublish(exchange: string.Empty,
                                   routingKey: "hello",

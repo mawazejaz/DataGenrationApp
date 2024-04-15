@@ -8,8 +8,8 @@ namespace DataAccessLayer
 {
     public interface IDataService
     {
-        Task<bool> InsertData(DataQueuing data);
-        Task<List<DataQueuing>> ReadData();
+        Task<bool> InsertDataAsync(DataQueuing data);
+        Task<List<DataQueuing>> ReadDataAsync();
     }
 
     public class DataService : IDataService
@@ -20,7 +20,7 @@ namespace DataAccessLayer
             _dbConnectionFactory = dbConnectionFactory;
         }
 
-        public async Task<bool> InsertData(DataQueuing data)
+        public async Task<bool> InsertDataAsync(DataQueuing data)
         {
             try
             {
@@ -41,7 +41,7 @@ namespace DataAccessLayer
                 return false;
             }
         }
-        public async Task<List<DataQueuing>> ReadData()
+        public async Task<List<DataQueuing>> ReadDataAsync()
         {
             try
             {

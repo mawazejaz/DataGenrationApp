@@ -113,6 +113,7 @@ namespace RandomUser
             public Id Id { get; set; }
             public Picture Picture { get; set; }
             public string Nat { get; set; }
+            public DateTime Sendtime { get; set; }
         }
 
         public class Info
