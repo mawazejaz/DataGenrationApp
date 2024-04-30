@@ -25,12 +25,13 @@ namespace DataAccessLayer
             try
             {
                 var connection = _dbConnectionFactory.CreateConnection();
-                _dbConnectionFactory.OpenConnection(connection);
+              //  _dbConnectionFactory.OpenConnection(connection);
+				connection.Open();
 
-                string insertQuery = "INSERT INTO DataQueuing (Info, ISRead , Size ,SourceTime) VALUES (@Info, @IsRead, @Size , @SourceTime);";
+				string insertQuery = "INSERT INTO DataQueuing (Info, ISRead , Size ,SourceTime) VALUES (@Info, @IsRead, @Size , @SourceTime);";
                 var count = await connection.ExecuteAsync(insertQuery, new { Info = data.Info, IsRead = "False", Size = data.Size , SourceTime = DateTime.UtcNow });
-
-                _dbConnectionFactory.CloseConnection(connection);
+                connection.Close();
+                //_dbConnectionFactory.CloseConnection(connection);
                 return count > 0;
 
             }

@@ -24,7 +24,7 @@ namespace DataGenrationApp
             _userService = userService;
             _dataService = dataService;
         }
-        public async void Execute(int count = 1)
+        public async void Execute(int count = 10)
         {
             var users = _userService.GetUsers(count);
             var no = 1;
@@ -36,7 +36,7 @@ namespace DataGenrationApp
                 user.Sendtime = DateTime.UtcNow;
                 var serializedMessage = JsonConvert.SerializeObject(user);
                 var size = Encoding.UTF8.GetByteCount(serializedMessage);
-                var res =await  _dataService.InsertDataAsync(new DataQueuing { Info = serializedMessage, Size = size });
+                //var res =await  _dataService.InsertDataAsync(new DataQueuing { Info = serializedMessage, Size = size });
 
                 user.Sendtime = DateTime.UtcNow;
                 var serializedMessage2 = JsonConvert.SerializeObject(user);

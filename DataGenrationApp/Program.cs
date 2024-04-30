@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using DataAccessLayer;
 using Microsoft.Extensions.Configuration;
 
+
 string connectionString = "Server=.;Database=ReserchData;Trusted_Connection=True;Encrypt=False;";
 
 
