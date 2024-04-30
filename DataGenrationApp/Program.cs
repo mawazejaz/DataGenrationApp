@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using DataAccessLayer;
 using Microsoft.Extensions.Configuration;
 
+
 string connectionString = "Server=.;Database=ReserchData;Trusted_Connection=True;Encrypt=False;";
 
 
@@ -23,4 +24,5 @@ var serviceProvider = new ServiceCollection()
 
 
 var dbMapper = serviceProvider.GetRequiredService<DBWrapper>();
-dbMapper.Execute();
+await Task.Run(() => dbMapper.Execute());
+

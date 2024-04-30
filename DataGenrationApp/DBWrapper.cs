@@ -24,24 +24,27 @@ namespace DataGenrationApp
             _userService = userService;
             _dataService = dataService;
         }
-        public void Execute(int count = 100)
+        public async void Execute(int count = 10)
         {
             var users = _userService.GetUsers(count);
-            var countuser = 1;
-			Console.WriteLine("---------------------------------------------------------------------------------");
-			Console.WriteLine("--No--------------Email----------------------Size---------------------Time-------");
-			foreach (var user in users)
+            var no = 1;
+            Console.WriteLine("################################################################");
+            Console.WriteLine("Count   --               User                      --  Size");
+            Console.WriteLine("-----------------------------------------------------------------");
+            foreach (var user in users)
             {
                 user.Sendtime = DateTime.UtcNow;
                 var serializedMessage = JsonConvert.SerializeObject(user);
                 var size = Encoding.UTF8.GetByteCount(serializedMessage);
-                var res = _dataService.InsertData(new DataQueuing { Info = serializedMessage, Size = size });
+                //var res =await  _dataService.InsertDataAsync(new DataQueuing { Info = serializedMessage, Size = size });
 
-				user.Sendtime = DateTime.UtcNow;
-				var serializedMessage1 = JsonConvert.SerializeObject(user);
-				var size1 = Encoding.UTF8.GetByteCount(serializedMessage1);
-				Console.WriteLine($"--{countuser++}---------{user.Email}----------{size1}-------{user.Sendtime}----");
-				_rabbitMQService.SendMessage(serializedMessage1);
+                user.Sendtime = DateTime.UtcNow;
+                var serializedMessage2 = JsonConvert.SerializeObject(user);
+                var size2 = Encoding.UTF8.GetByteCount(serializedMessage);
+                Console.WriteLine($"{no++}   --               {user.Email}                      --  {serializedMessage2}");
+                Console.WriteLine("-----------------------------------------------------------------");
+                _rabbitMQService.SendMessage(serializedMessage2);
+
             }
         }
     }

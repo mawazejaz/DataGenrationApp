@@ -8,8 +8,8 @@ namespace DataAccessLayer
 {
     public interface IDataService
     {
-        Task<bool> InsertData(DataQueuing data);
-        Task<List<DataQueuing>> ReadData();
+        Task<bool> InsertDataAsync(DataQueuing data);
+        Task<List<DataQueuing>> ReadDataAsync();
     }
 
     public class DataService : IDataService
@@ -20,17 +20,18 @@ namespace DataAccessLayer
             _dbConnectionFactory = dbConnectionFactory;
         }
 
-        public async Task<bool> InsertData(DataQueuing data)
+        public async Task<bool> InsertDataAsync(DataQueuing data)
         {
             try
             {
                 var connection = _dbConnectionFactory.CreateConnection();
-                _dbConnectionFactory.OpenConnection(connection);
+              //  _dbConnectionFactory.OpenConnection(connection);
+				connection.Open();
 
-                string insertQuery = "INSERT INTO DataQueuing (Info, ISRead , Size ,SourceTime) VALUES (@Info, @IsRead, @Size , @SourceTime);";
+				string insertQuery = "INSERT INTO DataQueuing (Info, ISRead , Size ,SourceTime) VALUES (@Info, @IsRead, @Size , @SourceTime);";
                 var count = await connection.ExecuteAsync(insertQuery, new { Info = data.Info, IsRead = "False", Size = data.Size , SourceTime = DateTime.UtcNow });
-
-                _dbConnectionFactory.CloseConnection(connection);
+                connection.Close();
+                //_dbConnectionFactory.CloseConnection(connection);
                 return count > 0;
 
             }
@@ -41,7 +42,7 @@ namespace DataAccessLayer
                 return false;
             }
         }
-        public async Task<List<DataQueuing>> ReadData()
+        public async Task<List<DataQueuing>> ReadDataAsync()
         {
             try
             {

@@ -1,9 +1,9 @@
-﻿using System.Diagnostics.Metrics;
-using System.Text;
-using Newtonsoft.Json;
+﻿using System.Text;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Receive;
+using Newtonsoft.Json;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 var factory = new ConnectionFactory { HostName = "localhost" };
 using var connection = factory.CreateConnection();
@@ -16,22 +16,21 @@ channel.QueueDeclare(queue: "hello",
                      arguments: null);
 
 Console.WriteLine(" [*] Waiting for messages.");
-var countuser = 1;
-Console.WriteLine("---------------------------------------------------------------------------------");
-Console.WriteLine("--No--------------Email----------------------Size-----------------TimeDiff-------");
+Console.WriteLine("################################################################");
+Console.WriteLine("Count   --               User                  --  Size   ----  Diff");
+int no = 1;
 var consumer = new EventingBasicConsumer(channel);
 consumer.Received += (model, ea) =>
 {
     var body = ea.Body.ToArray();
     var message = Encoding.UTF8.GetString(body);
 
+    var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(message);
+    var size = Encoding.UTF8.GetByteCount(message);
+    var diff = DateTime.UtcNow - data.Sendtime;
 
-	var user = JsonConvert.DeserializeObject<Result>(message);
-	var size = Encoding.UTF8.GetByteCount(message);
-    var diff = DateTime.UtcNow - user.Sendtime;
-	Console.WriteLine($"--{countuser++}---------{user.Email}----------{size}-------{diff}----");
-	//Console.WriteLine($" [x] Received {message}");
-	//   Console.WriteLine($" [x] Received Time {DateTime.UtcNow}");
+    Console.WriteLine($"{no++}   --               {data.Email}                  --  {size}   ----  {diff}");
+    Console.WriteLine("-----------------------------------------------------------------");
 };
 channel.BasicConsume(queue: "hello",
                      autoAck: true,
