@@ -71,7 +71,6 @@ namespace DataAccessLayer
         public int ID { get; set; }
         public string Info { get; set; }
         public string ISRead { get; set; }
-
         public int Size { get; set; }
     }
 

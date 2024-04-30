@@ -27,6 +27,7 @@ namespace RabbitMQNameSpce
                                   arguments: null);
         }
 
+
         public void SendMessage(string message)
         {
             var body = Encoding.UTF8.GetBytes(message);
@@ -34,7 +35,7 @@ namespace RabbitMQNameSpce
                                   routingKey: "hello",
                                   basicProperties: null,
                                   body: body);
-            Console.WriteLine($" [x] Sent {message}");
+          //  Console.WriteLine($" [x] Sent {message}");
         }
 
         public void CloseConnection()
