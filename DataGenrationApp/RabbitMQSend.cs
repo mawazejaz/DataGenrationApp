@@ -19,6 +19,7 @@ namespace RabbitMQNameSpce
         public RabbitMQService(IConnectionFactory factory)
         {
             _connection = factory.CreateConnection();
+ 
             _channel = _connection.CreateModel();
             _channel.QueueDeclare(queue: "hello",
                                   durable: false,
