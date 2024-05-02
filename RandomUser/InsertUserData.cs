@@ -1,77 +1,93 @@
 ﻿using Dapper;
 using Microsoft.Data.SqlClient;
-using RandomUser;
 using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace DataAccessLayer
 {
-    public interface IDataService
-    {
-        Task<bool> InsertDataAsync(DataQueuing data);
-        Task<List<DataQueuing>> ReadDataAsync();
-    }
+	public interface IDataService
+	{
+		Task<bool> InsertDataAsync(DataQueuing data);
+		Task<List<DataQueuing>> ReadDataAsync();
+	}
 
-    public class DataService : IDataService
-    {
-        private readonly IDbConnectionFactory _dbConnectionFactory;
-        public DataService(IDbConnectionFactory dbConnectionFactory)
-        {
-            _dbConnectionFactory = dbConnectionFactory;
-        }
+	public class DataService : IDataService
+	{
+		private readonly IDbConnectionFactory _dbConnectionFactory;
 
-        public async Task<bool> InsertDataAsync(DataQueuing data)
-        {
-            try
-            {
-                var connection = _dbConnectionFactory.CreateConnection();
-              //  _dbConnectionFactory.OpenConnection(connection);
-				connection.Open();
+		public DataService(IDbConnectionFactory dbConnectionFactory)
+		{
+			_dbConnectionFactory = dbConnectionFactory;
+		}
 
-				string insertQuery = "INSERT INTO DataQueuing (Info, ISRead , Size ,SourceTime) VALUES (@Info, @IsRead, @Size , @SourceTime);";
-                var count = await connection.ExecuteAsync(insertQuery, new { Info = data.Info, IsRead = "False", Size = data.Size , SourceTime = DateTime.UtcNow });
-                connection.Close();
-                //_dbConnectionFactory.CloseConnection(connection);
-                return count > 0;
+		public async Task<bool> InsertDataAsync(DataQueuing data)
+		{
+			using (var connection = _dbConnectionFactory.CreateConnection())
+			{
+				try
+				{
+					connection.Open();
+					string insertQuery = "INSERT INTO DataQueuing (Info, ISRead, Size, SourceTime) VALUES (@Info, @IsRead, @Size, @SourceTime);";
+					var count = await connection.ExecuteAsync(insertQuery, new { Info = data.Info, IsRead = "False", data.Size, SourceTime = DateTime.UtcNow });
+					await connection.CloseAsync();
+					return count > 0;
 
-            }
-            catch (Exception ex)
-            {
-                // Log or handle the exception
-                Console.WriteLine($"An error occurred: {ex.Message}");
-                return false;
-            }
-        }
-        public async Task<List<DataQueuing>> ReadDataAsync()
-        {
-            try
-            {
-                var connection = _dbConnectionFactory.CreateConnection();
-                _dbConnectionFactory.OpenConnection(connection);
+				}
+				catch (Exception ex)
+				{
+					// Log or handle the exception
+					Console.WriteLine($"An error occurred: {ex.Message}");
+					throw; // Re-throw the exception to the caller
+				}
+				finally
+				{
+					if (connection.State != ConnectionState.Closed)
+					{
+						connection.Close();
+					}
+				}
+			}
+		}
 
-                string selectQuery = "SELECT ID, Info, ISRead FROM DataQueuing;";
+		public async Task<List<DataQueuing>> ReadDataAsync()
+		{
+			using (var connection = _dbConnectionFactory.CreateConnection())
+			{
+				try
+				{
+					 connection.Open();
 
-                var list = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
+					string selectQuery = "SELECT ID, Info, ISRead FROM DataQueuing;";
 
-                _dbConnectionFactory.CloseConnection(connection);
-                return list;
-            }
-            catch (Exception ex)
-            {
-                // Log or handle the exception
-                Console.WriteLine($"An error occurred: {ex.Message}");
-                return null; // or an empty list if you prefer
-            }
-        }
+					var list = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
 
-    }
+					return list;
+				}
+				catch (Exception ex)
+				{
+					// Log or handle the exception
+					Console.WriteLine($"An error occurred: {ex.Message}");
+					throw; // Re-throw the exception to the caller
+				}
+				finally
+				{
+					if (connection.State != ConnectionState.Closed)
+					{
+						connection.Close();
+					}
+				}
+			}
+		}
+	}
 
-    public class DataQueuing
-    {
-        public int ID { get; set; }
-        public string Info { get; set; }
-        public string ISRead { get; set; }
-        public int Size { get; set; }
-    }
-
+	public class DataQueuing
+	{
+		public int ID { get; set; }
+		public string Info { get; set; }
+		public string ISRead { get; set; }
+		public int Size { get; set; }
+	}
 }
