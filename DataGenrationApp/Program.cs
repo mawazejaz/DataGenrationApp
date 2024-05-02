@@ -5,7 +5,7 @@ using DataGenrationApp;
 using Microsoft.Extensions.DependencyInjection;
 using DataAccessLayer;
 
-string connectionString = "Server=.;Database=ResearchData;Trusted_Connection=True;Encrypt=False;";
+string connectionString = "Server=.;Database=ReserchData;Trusted_Connection=True;Encrypt=False;";
 
 var serviceProvider = new ServiceCollection()
 	.AddSingleton<IConnectionFactory, ConnectionFactory>(sp => new ConnectionFactory { HostName = "localhost" })
