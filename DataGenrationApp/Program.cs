@@ -4,8 +4,17 @@ using RabbitMQNameSpce;
 using DataGenrationApp;
 using Microsoft.Extensions.DependencyInjection;
 using DataAccessLayer;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Options;
 
-string connectionString = "Server=.;Database=ReserchData;Trusted_Connection=True;Encrypt=False;";
+
+
+
+//string connectionString = "Server=.;Database=ReserchData;Trusted_Connection=True;Encrypt=False;";
+string connectionString = "Server=tcp:ezm-ultra.database.windows.net,1433;Initial Catalog=ezmdb_MigCopy;Persist Security Info=False;User ID=ezm-ultra-admin;Password=pa$$w0rd_123;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;";
+
+
+
 
 var serviceProvider = new ServiceCollection()
 	.AddSingleton<IConnectionFactory, ConnectionFactory>(sp => new ConnectionFactory { HostName = "localhost" })
