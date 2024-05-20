@@ -5,7 +5,10 @@ using Receive;
 using Newtonsoft.Json;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 
-var factory = new ConnectionFactory { HostName = "localhost" };
+
+////20.70.74.83
+//var factory = new ConnectionFactory { HostName = "localhost" };
+var factory = new ConnectionFactory { HostName = "20.70.74.83" };
 using var connection = factory.CreateConnection();
 using var channel = connection.CreateModel();
 
