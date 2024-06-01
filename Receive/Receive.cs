@@ -6,6 +6,9 @@ using Newtonsoft.Json;
 using static System.Runtime.InteropServices.JavaScript.JSType;
 using System.Net.NetworkInformation;
 using System.Diagnostics;
+using OfficeOpenXml;
+using System.IO;
+
 
 
 #region Internet Disconnectivity 
@@ -67,6 +70,39 @@ consumer.Received += (model, ea) =>
 
 	Console.WriteLine($"{no++}   --               {data.Email}                  --  {size}   ----  {diff}");
 	Console.WriteLine("-----------------------------------------------------------------");
+
+	// Create or load the Excel file
+	string filePath = "output.xlsx";
+	FileInfo fileInfo = new FileInfo(filePath); // Set the license context for EPPlus
+    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+	using (ExcelPackage package = new ExcelPackage(fileInfo))
+	{
+		ExcelWorksheet worksheet = package.Workbook.Worksheets["Sheet1"] ?? package.Workbook.Worksheets.Add("Sheet1");
+
+		// Find the next empty row
+		int row = worksheet.Dimension?.Rows + 1 ?? 1;
+
+		// Add headers if this is the first row
+		if (row == 1)
+		{
+			worksheet.Cells[row, 1].Value = "No";
+			worksheet.Cells[row, 2].Value = "Email";
+			worksheet.Cells[row, 3].Value = "Size (Bytes)";
+			worksheet.Cells[row, 4].Value = "Difference (TimeSpan)";
+			row++;
+		}
+
+		// Insert the data
+		worksheet.Cells[row, 1].Value = data.Number; // Assuming 1 as no, you can increment this as needed
+		worksheet.Cells[row, 2].Value = data.Email;
+		worksheet.Cells[row, 3].Value = size;
+		worksheet.Cells[row, 4].Value = diff.ToString();
+
+		// Save the package
+		package.Save();
+	}
+
+
 };
 channel.BasicConsume(queue: "hello",
 					 autoAck: true,

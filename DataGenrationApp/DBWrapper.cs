@@ -34,10 +34,12 @@ namespace DataGenrationApp
 			Console.WriteLine("-----------------------------------------------------------------");
 			foreach (var user in users)
 			{
+				var number = GenerateRandomAlphanumericString();
 				user.Sendtime = DateTime.UtcNow;
+				user.Number = number;
 				var serializedMessage = JsonConvert.SerializeObject(user);
 				var size = Encoding.UTF8.GetByteCount(serializedMessage);
-				var res = await _dataService.InsertDataAsync(new DataQueuing { Info = serializedMessage, Size = size });
+				var res = await _dataService.InsertDataAsync(new DataQueuing { Number=number ,Info = serializedMessage, Size = size });
 
 				user.Sendtime = DateTime.UtcNow;
 				var serializedMessage2 = JsonConvert.SerializeObject(user);
@@ -49,6 +51,20 @@ namespace DataGenrationApp
 
 			}
 			return count;
+		}
+
+		static string GenerateRandomAlphanumericString(int length = 5)
+		{
+			const string alphanumeric = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+			Random random = new Random();
+			char[] result = new char[length];
+
+			for (int i = 0; i < length; i++)
+			{
+				result[i] = alphanumeric[random.Next(alphanumeric.Length)];
+			}
+
+			return new string(result);
 		}
 	}
 }

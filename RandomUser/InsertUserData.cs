@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Linq;
 using System.Threading.Tasks;
+using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace DataAccessLayer
 {
@@ -30,8 +31,8 @@ namespace DataAccessLayer
 				try
 				{
 					connection.Open();
-					string insertQuery = "INSERT INTO DataQueuing (Info, ISRead, Size, SourceTime) VALUES (@Info, @IsRead, @Size, @SourceTime);";
-					var count = await connection.ExecuteAsync(insertQuery, new { Info = data.Info, IsRead = "False", data.Size, SourceTime = DateTime.UtcNow });
+					string insertQuery = "INSERT INTO DataQueuing (Number,Info, ISRead, Size, SourceTime) VALUES (@Number,@Info, @IsRead, @Size, @SourceTime);";
+					var count = await connection.ExecuteAsync(insertQuery, new { Number=data.Number, Info = data.Info, IsRead = "False", data.Size, SourceTime = DateTime.UtcNow });
 					await connection.CloseAsync();
 					return count > 0;
 
@@ -89,5 +90,6 @@ namespace DataAccessLayer
 		public string Info { get; set; }
 		public string ISRead { get; set; }
 		public int Size { get; set; }
-	}
+        public string Number { get; set; }
+    }
 }

@@ -89,6 +89,7 @@ namespace Receive
 
     public class Result
     {
+        public string Number { get; set; }
         public string Gender { get; set; }
         public Name2 Name { get; set; }
         public Location Location { get; set; }
