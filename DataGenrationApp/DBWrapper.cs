@@ -24,7 +24,7 @@ namespace DataGenrationApp
 			_userService = userService;
 			_dataService = dataService;
 		}
-		public async Task<int> Execute(int count = 100)
+		public async Task<int> Execute(int count = 5000)
 		{
 			//var data = await _dataService.ReadDataAsync();
 			var users = _userService.GetUsers(count);
@@ -42,6 +42,7 @@ namespace DataGenrationApp
 				var res = await _dataService.InsertDataAsync(new DataQueuing { Number=number ,Info = serializedMessage, Size = size });
 
 				user.Sendtime = DateTime.UtcNow;
+				user.Number = number;
 				var serializedMessage2 = JsonConvert.SerializeObject(user);
 				var size2 = Encoding.UTF8.GetByteCount(serializedMessage);
 				Console.WriteLine($"{no++}   --               {user.Email}                      --  {size2}");

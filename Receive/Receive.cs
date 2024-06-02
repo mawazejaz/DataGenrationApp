@@ -2,12 +2,10 @@
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 using Receive;
-using Newtonsoft.Json;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 using System.Net.NetworkInformation;
 using System.Diagnostics;
 using OfficeOpenXml;
-using System.IO;
+using CoreLibrary;
 
 
 
@@ -15,7 +13,7 @@ using System.IO;
 
 TimeSpan totalDisconnectTime = TimeSpan.Zero;
 Stopwatch disconnectStopwatch = new Stopwatch();
-
+string filePath = "G:\\My Drive\\Ms Reserch\\Results\\Queuing\\" + FileName.QueuingFileName();
 Console.WriteLine("Checking internet connection...");
 
 while (!IsInternetAvailable())
@@ -54,9 +52,9 @@ channel.QueueDeclare(queue: "hello",
 					 autoDelete: false,
 					 arguments: null);
 
-Console.WriteLine(" [*] Waiting for messages.");
+//Console.WriteLine(" [*] Waiting for messages.");
 Console.WriteLine("################################################################");
-Console.WriteLine("Count   --               User                  --  Size   ----  Diff");
+Console.WriteLine("Count   -- Number  --              User                  --  Size   ----  Diff");
 int no = 1;
 var consumer = new EventingBasicConsumer(channel);
 consumer.Received += (model, ea) =>
@@ -68,13 +66,13 @@ consumer.Received += (model, ea) =>
 	var size = Encoding.UTF8.GetByteCount(message);
 	var diff = DateTime.UtcNow - data.Sendtime;
 
-	Console.WriteLine($"{no++}   --               {data.Email}                  --  {size}   ----  {diff}");
+	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   ----  {diff}");
 	Console.WriteLine("-----------------------------------------------------------------");
 
 	// Create or load the Excel file
-	string filePath = "output.xlsx";
+	
 	FileInfo fileInfo = new FileInfo(filePath); // Set the license context for EPPlus
-    ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
+	ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 	using (ExcelPackage package = new ExcelPackage(fileInfo))
 	{
 		ExcelWorksheet worksheet = package.Workbook.Worksheets["Sheet1"] ?? package.Workbook.Worksheets.Add("Sheet1");
