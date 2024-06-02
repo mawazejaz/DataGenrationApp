@@ -9,7 +9,7 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RandomUser", "RandomUser\Ra
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Receive", "Receive\Receive.csproj", "{A99D5138-DA23-49C0-B137-C7FC197E4376}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DataBuffering", "..\DataBuffering\DataBuffering.csproj", "{BACDFCB5-5A8A-4CC8-BE01-EFD0200C79FD}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DataBuffering", "DataBuffering\DataBuffering.csproj", "{BACDFCB5-5A8A-4CC8-BE01-EFD0200C79FD}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CoreLibrary", "CoreLibrary\CoreLibrary.csproj", "{73A9BB2D-C9BD-4CCB-8588-67ADADEBB7CD}"
 EndProject
