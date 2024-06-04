@@ -44,9 +44,9 @@ namespace DataAccessLayer
 							var size = Encoding.UTF8.GetByteCount(item.Info);
 							var diff = DateTime.UtcNow - item.DBTime;
 							Console.WriteLine($"{no++}   --  {data.Number}             {data.Email}                  --  {size}   ----  {diff}");
-
+							Console.WriteLine("-----------------------------------------------------------------");
 							// Create or load the Excel file
-						
+
 							FileInfo fileInfo = new FileInfo(filePath); // Set the license context for EPPlus
 							ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 							using (ExcelPackage package = new ExcelPackage(fileInfo))
@@ -84,7 +84,7 @@ namespace DataAccessLayer
 					}
 					else
 					{
-						Console.WriteLine("An error occurred or the result was null.");
+						//Console.WriteLine("An error occurred or the result was null.");
 						return null; // or an empty list if you prefer
 					}
 					return list;

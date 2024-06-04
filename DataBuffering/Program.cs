@@ -17,7 +17,7 @@ var serviceProvider = new ServiceCollection()
 
 // Retrieve the DataService from the service provider
 var dataService = serviceProvider.GetRequiredService<IDataService>();
-string filePath = "G:\\My Drive\\Ms Reserch\\Results\\Buffering\\" + FileName.BufferingFileName();
+string filePath = FileName.BufferingFileName();
 
 //Console.WriteLine(" [*] Waiting for messages.");
 Console.WriteLine("################################################################");
