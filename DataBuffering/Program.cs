@@ -6,7 +6,7 @@ using CoreLibrary;
 
 //string connectionString = "Server=.;Database=ReserchData;Trusted_Connection=True;Encrypt=False;";
 string connectionString = "Server=tcp:ezm-ultra.database.windows.net,1433;Initial Catalog=ezmdb_MigCopy;Persist Security Info=False;User ID=ezm-ultra-admin;Password=pa$$w0rd_123;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;";
-
+int no = 1;
 
 
 // Create the service provider
@@ -56,7 +56,7 @@ while (true)
 
 	#endregion
 
-	var result = await dataService.ReadData(filePath);
+	 no = await dataService.ReadData(filePath,no);
 	// Add a delay before calling the method again
 	//await Task.Delay(5000); // Delay for 5 seconds (adjust as needed)
 }

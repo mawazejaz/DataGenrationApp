@@ -9,9 +9,9 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RandomUser", "RandomUser\Ra
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "Receive", "Receive\Receive.csproj", "{A99D5138-DA23-49C0-B137-C7FC197E4376}"
 EndProject
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DataBuffering", "DataBuffering\DataBuffering.csproj", "{BACDFCB5-5A8A-4CC8-BE01-EFD0200C79FD}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "CoreLibrary", "CoreLibrary\CoreLibrary.csproj", "{73A9BB2D-C9BD-4CCB-8588-67ADADEBB7CD}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CoreLibrary", "CoreLibrary\CoreLibrary.csproj", "{73A9BB2D-C9BD-4CCB-8588-67ADADEBB7CD}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DataBuffering", "DataBuffering\DataBuffering.csproj", "{6E80850B-511A-426B-A195-E2EDDF8FBA47}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -31,14 +31,14 @@ Global
 		{A99D5138-DA23-49C0-B137-C7FC197E4376}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{A99D5138-DA23-49C0-B137-C7FC197E4376}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{A99D5138-DA23-49C0-B137-C7FC197E4376}.Release|Any CPU.Build.0 = Release|Any CPU
-		{BACDFCB5-5A8A-4CC8-BE01-EFD0200C79FD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{BACDFCB5-5A8A-4CC8-BE01-EFD0200C79FD}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{BACDFCB5-5A8A-4CC8-BE01-EFD0200C79FD}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{BACDFCB5-5A8A-4CC8-BE01-EFD0200C79FD}.Release|Any CPU.Build.0 = Release|Any CPU
 		{73A9BB2D-C9BD-4CCB-8588-67ADADEBB7CD}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{73A9BB2D-C9BD-4CCB-8588-67ADADEBB7CD}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{73A9BB2D-C9BD-4CCB-8588-67ADADEBB7CD}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{73A9BB2D-C9BD-4CCB-8588-67ADADEBB7CD}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6E80850B-511A-426B-A195-E2EDDF8FBA47}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6E80850B-511A-426B-A195-E2EDDF8FBA47}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6E80850B-511A-426B-A195-E2EDDF8FBA47}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6E80850B-511A-426B-A195-E2EDDF8FBA47}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
