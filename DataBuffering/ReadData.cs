@@ -26,23 +26,34 @@ namespace DataAccessLayer
 		{
 			using (var connection = _dbConnectionFactory.CreateConnection())
 			{
-				var query = string.Empty;
+				
 				try
 				{
-					string selectQuery = "SELECT ID, Info, ISRead, DBTime FROM DataQueuing WHERE ISRead = 'False' order By SourceTime;";
+					string selectQuery = @"
+										WITH CTE AS (
+											SELECT TOP 1 ID, Info, ISRead, DBTime
+											FROM DataQueuing
+											WHERE ISRead = 'False'
+											ORDER BY SourceTime
+										)
+										UPDATE DataQueuing
+										SET ISRead = 'True', DBTime = GETDATE()
+										OUTPUT inserted.ID, inserted.Info, inserted.ISRead, inserted.DBTime
+										FROM CTE
+										WHERE DataQueuing.ID = CTE.ID;
+									";
+
 					connection.Open();
 					
-					var list = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
-					if (list.Count > 0)
+					var item = (await connection.QueryFirstOrDefaultAsync<DataQueuing>(selectQuery));
+					if (item!= null)
 					{
 				
-						query = "UPDATE DataQueuing SET ISRead = 'True' ,DBTime= GetDate()  WHERE Id IN (";
-						foreach (var item in list)
-						{
-							query += $"{item.ID}, ";
+						
+							//query += $"{item.ID}, ";
 							var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(item.Info);
 							var size = Encoding.UTF8.GetByteCount(item.Info);
-							var diff = DateTime.UtcNow - item.DBTime;
+							var diff = DateTime.UtcNow - data.Sendtime;
 							Console.WriteLine($"{no++}   --  {data.Number}             {data.Email}                  --  {size}   ----  {diff}");
 							Console.WriteLine("-----------------------------------------------------------------");
 							// Create or load the Excel file
@@ -78,10 +89,10 @@ namespace DataAccessLayer
 
 						}
 						// Remove the last comma and close the parentheses
-						query = query.Remove(query.Length - 2) + ")"; // -2 to remove the last comma and space
+						//query = query.Remove(query.Length - 2) + ")"; // -2 to remove the last comma and space
 						//Console.WriteLine("-----------------------------------------------------------------");
-						var res = await connection.ExecuteAsync(query);
-					}
+					//	var res = await connection.ExecuteAsync(query);
+					//}
 					else
 					{
 						//Console.WriteLine("An error occurred or the result was null.");

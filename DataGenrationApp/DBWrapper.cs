@@ -30,7 +30,7 @@ namespace DataGenrationApp
 			var users = _userService.GetUsers(count);
 			var no = 1;
 			Console.WriteLine("################################################################");
-			Console.WriteLine("Count   --               User                      --  Size");
+			Console.WriteLine("Count---- Number   --               User                      --  Size");
 			Console.WriteLine("-----------------------------------------------------------------");
 			foreach (var user in users)
 			{
@@ -45,7 +45,7 @@ namespace DataGenrationApp
 				user.Number = number;
 				var serializedMessage2 = JsonConvert.SerializeObject(user);
 				var size2 = Encoding.UTF8.GetByteCount(serializedMessage);
-				Console.WriteLine($"{no++}   --               {user.Email}                      --  {size2}");
+				Console.WriteLine($"{no++} ---- {number}  --               {user.Email}                      --  {size2}");
 				Console.WriteLine("-----------------------------------------------------------------");
 
 				_rabbitMQService.SendMessage(serializedMessage2);
