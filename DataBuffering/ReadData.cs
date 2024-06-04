@@ -40,8 +40,7 @@ namespace DataAccessLayer
 										SET ISRead = 'True', DBTime = GETDATE()
 										OUTPUT inserted.ID, inserted.Info, inserted.ISRead, inserted.DBTime
 										FROM CTE
-										WHERE DataQueuing.ID = CTE.ID;
-									";
+										WHERE DataQueuing.ID = CTE.ID;";
 
 					connection.Open();
 					
