@@ -79,7 +79,7 @@ namespace DataAccessLayer
 						}
 						// Remove the last comma and close the parentheses
 						query = query.Remove(query.Length - 2) + ")"; // -2 to remove the last comma and space
-						Console.WriteLine("-----------------------------------------------------------------");
+						//Console.WriteLine("-----------------------------------------------------------------");
 						var res = await connection.ExecuteAsync(query);
 					}
 					else
