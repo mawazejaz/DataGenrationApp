@@ -11,7 +11,7 @@ namespace DataAccessLayer
 {
 	public interface IDataService
 	{
-		Task<List<DataQueuing>> ReadData(string filePath);
+		Task<int> ReadData(string filePath, int no );
 	}
 
 	public class DataService : IDataService
@@ -22,7 +22,7 @@ namespace DataAccessLayer
 			_dbConnectionFactory = dbConnectionFactory;
 		}
 
-		public async Task<List<DataQueuing>> ReadData(string filePath)
+		public async Task<int> ReadData(string filePath, int no)
 		{
 			using (var connection = _dbConnectionFactory.CreateConnection())
 			{
@@ -31,7 +31,7 @@ namespace DataAccessLayer
 				{
 					string selectQuery = "SELECT ID, Info, ISRead, DBTime FROM DataQueuing WHERE ISRead = 'False' order By SourceTime;";
 					connection.Open();
-					int no = 1;
+					
 					var list = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
 					if (list.Count > 0)
 					{
@@ -79,21 +79,21 @@ namespace DataAccessLayer
 						}
 						// Remove the last comma and close the parentheses
 						query = query.Remove(query.Length - 2) + ")"; // -2 to remove the last comma and space
-						Console.WriteLine("-----------------------------------------------------------------");
+						//Console.WriteLine("-----------------------------------------------------------------");
 						var res = await connection.ExecuteAsync(query);
 					}
 					else
 					{
-						Console.WriteLine("An error occurred or the result was null.");
-						return null; // or an empty list if you prefer
+						//Console.WriteLine("An error occurred or the result was null.");
+						return no; // or an empty list if you prefer
 					}
-					return list;
+					return no;
 				}
 				catch (Exception ex)
 				{
 					// Log or handle the exception
 					//Console.WriteLine($"An error occurred: {ex.Message}");
-					return null; // or an empty list if you prefer
+					return no; // or an empty list if you prefer
 				}
 				finally
 				{

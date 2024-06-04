@@ -13,7 +13,7 @@ using CoreLibrary;
 
 TimeSpan totalDisconnectTime = TimeSpan.Zero;
 Stopwatch disconnectStopwatch = new Stopwatch();
-string filePath = "G:\\My Drive\\Ms Reserch\\Results\\Queuing\\" + FileName.QueuingFileName();
+string filePath = FileName.QueuingFileName();
 Console.WriteLine("Checking internet connection...");
 
 while (!IsInternetAvailable())
