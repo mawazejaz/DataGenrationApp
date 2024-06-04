@@ -85,7 +85,7 @@ namespace DataAccessLayer
 					else
 					{
 						//Console.WriteLine("An error occurred or the result was null.");
-						return null; // or an empty list if you prefer
+						return 0; // or an empty list if you prefer
 					}
 					return no;
 				}
