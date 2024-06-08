@@ -31,24 +31,32 @@ namespace DataAccessLayer
 				{
 					string selectQuery = @"
 										WITH CTE AS (
-											SELECT TOP 1 ID, Info, ISRead, DBTime
+											SELECT 
+												ID, 
+												Info, 
+												ISRead, 
+												DBTime, 
+												SourceTime,
+												ROW_NUMBER() OVER (ORDER BY SourceTime) AS rn
 											FROM DataQueuing
 											WHERE ISRead = 'False'
-											ORDER BY SourceTime
 										)
 										UPDATE DataQueuing
-										SET ISRead = 'True', DBTime = GETDATE()
+										SET 
+											ISRead = 'True', 
+											DBTime = GETDATE()
 										OUTPUT inserted.ID, inserted.Info, inserted.ISRead, inserted.DBTime
 										FROM CTE
 										WHERE DataQueuing.ID = CTE.ID;";
 
 					connection.Open();
 					
-					var item = (await connection.QueryFirstOrDefaultAsync<DataQueuing>(selectQuery));
-					if (item!= null)
+					var items = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
+					if (items != null && items.Count > 0)
 					{
-				
-						
+						foreach (var item in items)
+						{
+
 							//query += $"{item.ID}, ";
 							var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(item.Info);
 							var size = Encoding.UTF8.GetByteCount(item.Info);
@@ -87,11 +95,7 @@ namespace DataAccessLayer
 							}
 
 						}
-						// Remove the last comma and close the parentheses
-						//query = query.Remove(query.Length - 2) + ")"; // -2 to remove the last comma and space
-						//Console.WriteLine("-----------------------------------------------------------------");
-					//	var res = await connection.ExecuteAsync(query);
-					//}
+					}
 					else
 					{
 						//Console.WriteLine("An error occurred or the result was null.");
