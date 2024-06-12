@@ -9,87 +9,90 @@ using static System.Runtime.InteropServices.JavaScript.JSType;
 
 namespace DataAccessLayer
 {
-	public interface IDataService
-	{
-		Task<bool> InsertDataAsync(DataQueuing data);
-		Task<List<DataQueuing>> ReadDataAsync();
-	}
+    public interface IDataService
+    {
+        Task<bool> InsertDataAsync(DataQueuing data);
+        Task<List<DataQueuing>> ReadDataAsync();
+    }
 
-	public class DataService : IDataService
-	{
-		private readonly IDbConnectionFactory _dbConnectionFactory;
+    public class DataService : IDataService
+    {
+        private readonly IDbConnectionFactory _dbConnectionFactory;
 
-		public DataService(IDbConnectionFactory dbConnectionFactory)
-		{
-			_dbConnectionFactory = dbConnectionFactory;
-		}
+        public DataService(IDbConnectionFactory dbConnectionFactory)
+        {
+            _dbConnectionFactory = dbConnectionFactory;
+        }
 
-		public async Task<bool> InsertDataAsync(DataQueuing data)
-		{
-			using (var connection = _dbConnectionFactory.CreateConnection())
-			{
-				try
-				{
-					connection.Open();
-					string insertQuery = "INSERT INTO DataQueuing (Number,Info, ISRead, Size, SourceTime) VALUES (@Number,@Info, @IsRead, @Size, @SourceTime);";
-					var count = await connection.ExecuteAsync(insertQuery, new { Number=data.Number, Info = data.Info, IsRead = "False", data.Size, SourceTime = DateTime.UtcNow });
-					await connection.CloseAsync();
-					return count > 0;
+        public async Task<bool> InsertDataAsync(DataQueuing data)
+        {
+            var connection = new SqlConnection();
+            try
+            {
+                using ( connection = _dbConnectionFactory.CreateConnection())
+                {
 
-				}
-				catch (Exception ex)
-				{
-					// Log or handle the exception
-					Console.WriteLine($"An error occurred: {ex.Message}");
-					throw; // Re-throw the exception to the caller
-				}
-				finally
-				{
-					if (connection.State != ConnectionState.Closed)
-					{
-						connection.Close();
-					}
-				}
-			}
-		}
+                    connection.Open();
+                    string insertQuery = "INSERT INTO DataQueuing (Number,Info, ISRead, Size, SourceTime) VALUES (@Number,@Info, @IsRead, @Size, @SourceTime);";
+                    var count = await connection.ExecuteAsync(insertQuery, new { Number = data.Number, Info = data.Info, IsRead = "False", data.Size, SourceTime = DateTime.UtcNow });
+                    await connection.CloseAsync();
+                    return count > 0;
 
-		public async Task<List<DataQueuing>> ReadDataAsync()
-		{
-			using (var connection = _dbConnectionFactory.CreateConnection())
-			{
-				try
-				{
-					 connection.Open();
 
-					string selectQuery = "SELECT ID, Info, ISRead FROM DataQueuing;";
+                }
+            }
+            catch (Exception ex)
+            {
+                // Log or handle the exception
+                Console.WriteLine($"An error occurred: {ex.Message}");
+                throw; // Re-throw the exception to the caller
+            }
+            finally
+            {
+                if (connection.State != ConnectionState.Closed)
+                {
+                    connection.Close();
+                }
+            }
+        }
 
-					var list = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
+        public async Task<List<DataQueuing>> ReadDataAsync()
+        {
+            using (var connection = _dbConnectionFactory.CreateConnection())
+            {
+                try
+                {
+                    connection.Open();
 
-					return list;
-				}
-				catch (Exception ex)
-				{
-					// Log or handle the exception
-					Console.WriteLine($"An error occurred: {ex.Message}");
-					throw; // Re-throw the exception to the caller
-				}
-				finally
-				{
-					if (connection.State != ConnectionState.Closed)
-					{
-						connection.Close();
-					}
-				}
-			}
-		}
-	}
+                    string selectQuery = "SELECT ID, Info, ISRead FROM DataQueuing;";
 
-	public class DataQueuing
-	{
-		public int ID { get; set; }
-		public string Info { get; set; }
-		public string ISRead { get; set; }
-		public int Size { get; set; }
+                    var list = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
+
+                    return list;
+                }
+                catch (Exception ex)
+                {
+                    // Log or handle the exception
+                    Console.WriteLine($"An error occurred: {ex.Message}");
+                    throw; // Re-throw the exception to the caller
+                }
+                finally
+                {
+                    if (connection.State != ConnectionState.Closed)
+                    {
+                        connection.Close();
+                    }
+                }
+            }
+        }
+    }
+
+    public class DataQueuing
+    {
+        public int ID { get; set; }
+        public string Info { get; set; }
+        public string ISRead { get; set; }
+        public int Size { get; set; }
         public string Number { get; set; }
     }
 }
