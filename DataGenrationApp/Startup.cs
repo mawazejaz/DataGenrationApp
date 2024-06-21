@@ -20,7 +20,7 @@ public class Startup
         string connectionString = Configuration.GetConnectionString("DefaultConnection");
 
         services.AddSingleton<IConnectionFactory, ConnectionFactory>(sp => new ConnectionFactory { 
-            HostName = "rabbit@DESKTOP-M1TQ0LI",
+            HostName = "20.70.74.83",
 			Port = 5672, // Default port for RabbitMQ
 			UserName = "guest",
 			Password = "guest" // Default credentials if not changed

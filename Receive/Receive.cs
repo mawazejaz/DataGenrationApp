@@ -54,7 +54,7 @@ channel.QueueDeclare(queue: "hello",
 
 //Console.WriteLine(" [*] Waiting for messages.");
 Console.WriteLine("################################################################");
-Console.WriteLine("Count   -- Number  --              User                  --  Size   ----  Diff");
+Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
 int no = 1;
 var consumer = new EventingBasicConsumer(channel);
 consumer.Received += (model, ea) =>
@@ -64,9 +64,11 @@ consumer.Received += (model, ea) =>
 
 	var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(message);
 	var size = Encoding.UTF8.GetByteCount(message);
-	var diff = DateTime.UtcNow - data.Sendtime;
+	var timeNow = DateTime.UtcNow;
+	var diff = timeNow - data.Sendtime;
 
-	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   ----  {diff}");
+	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow} ---  {diff}");
+	Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
 	Console.WriteLine("-----------------------------------------------------------------");
 
 	// Create or load the Excel file
@@ -86,6 +88,9 @@ consumer.Received += (model, ea) =>
 			worksheet.Cells[row, 1].Value = "No";
 			worksheet.Cells[row, 2].Value = "Email";
 			worksheet.Cells[row, 3].Value = "Size (Bytes)";
+			worksheet.Cells[row, 3].Value = "Send Time";
+			worksheet.Cells[row, 3].Value = "Recive Time";
+
 			worksheet.Cells[row, 4].Value = "Difference (TimeSpan)";
 			row++;
 		}
@@ -94,7 +99,9 @@ consumer.Received += (model, ea) =>
 		worksheet.Cells[row, 1].Value = data.Number; // Assuming 1 as no, you can increment this as needed
 		worksheet.Cells[row, 2].Value = data.Email;
 		worksheet.Cells[row, 3].Value = size;
-		worksheet.Cells[row, 4].Value = diff.ToString();
+		worksheet.Cells[row, 4].Value = data.Sendtime.TimeOfDay;
+		worksheet.Cells[row, 5].Value = timeNow.TimeOfDay;
+		worksheet.Cells[row, 6].Value = diff.ToString();
 
 		// Save the package
 		package.Save();
