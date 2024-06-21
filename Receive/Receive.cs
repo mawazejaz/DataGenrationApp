@@ -67,7 +67,7 @@ consumer.Received += (model, ea) =>
 	var timeNow = DateTime.UtcNow;
 	var diff = timeNow - data.Sendtime;
 
-	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow} ---  {diff}");
+	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow.TimeOfDay} ---  {diff}");
 	Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
 	Console.WriteLine("-----------------------------------------------------------------");
 
