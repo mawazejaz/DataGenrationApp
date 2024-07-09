@@ -65,7 +65,7 @@ consumer.Received += (model, ea) =>
 	var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(message);
 	var size = Encoding.UTF8.GetByteCount(message);
 	var timeNow = DateTime.UtcNow;
-	var diff = timeNow - data.Sendtime;
+	var diff = (timeNow - data.Sendtime).Ticks*100;
 
 	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow} ---  {diff}");
 	Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");

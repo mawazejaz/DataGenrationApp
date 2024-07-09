@@ -61,9 +61,9 @@ namespace DataAccessLayer
 							var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(item.Info);
 							var size = Encoding.UTF8.GetByteCount(item.Info);
 							var timeNow = DateTime.UtcNow;
-							var diff = timeNow - data.Sendtime;
+                            var diff = (timeNow - data.Sendtime).Ticks * 100;
 
-							Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow.TimeOfDay} ---  {diff}");
+                            Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow.TimeOfDay} ---  {diff}");
 							Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
 							Console.WriteLine("-----------------------------------------------------------------");
 							// Create or load the Excel file
