@@ -63,8 +63,8 @@ namespace DataAccessLayer
 							var timeNow = DateTime.UtcNow;
                             var diff = (timeNow - data.Sendtime).Ticks * 100;
 
-                            Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow.TimeOfDay} ---  {diff}");
-							Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
+                            Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}  ---  {diff}");
+							Console.WriteLine("Count -- Number  --   User   --  Size    ---  Diff");
 							Console.WriteLine("-----------------------------------------------------------------");
 							// Create or load the Excel file
 
@@ -83,8 +83,6 @@ namespace DataAccessLayer
 									worksheet.Cells[row, 1].Value = "No";
 									worksheet.Cells[row, 2].Value = "Email";
 									worksheet.Cells[row, 3].Value = "Size (Bytes)";
-									worksheet.Cells[row, 4].Value = "Send Time";
-									worksheet.Cells[row, 5].Value = "Recive Time";
 									worksheet.Cells[row, 6].Value = "Difference (TimeSpan)";
 									row++;
 								}
@@ -93,9 +91,7 @@ namespace DataAccessLayer
 								worksheet.Cells[row, 1].Value = data.Number; // Assuming 1 as no, you can increment this as needed
 								worksheet.Cells[row, 2].Value = data.Email;
 								worksheet.Cells[row, 3].Value = size;
-								worksheet.Cells[row, 4].Value = data.Sendtime.GetDateTimeFormats();
-								worksheet.Cells[row, 5].Value = timeNow.GetDateTimeFormats();
-								worksheet.Cells[row, 6].Value = diff.ToString();
+								worksheet.Cells[row, 6].Value = diff;
 
 								// Save the package
 								package.Save();

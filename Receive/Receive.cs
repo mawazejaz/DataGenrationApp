@@ -88,8 +88,6 @@ consumer.Received += (model, ea) =>
 			worksheet.Cells[row, 1].Value = "No";
 			worksheet.Cells[row, 2].Value = "Email";
 			worksheet.Cells[row, 3].Value = "Size (Bytes)";
-			worksheet.Cells[row, 4].Value = "Send Time";
-			worksheet.Cells[row, 5].Value = "Recive Time";
 			worksheet.Cells[row, 6].Value = "Difference (TimeSpan)";
 			row++;
 		}
@@ -98,9 +96,7 @@ consumer.Received += (model, ea) =>
 		worksheet.Cells[row, 1].Value = data.Number; // Assuming 1 as no, you can increment this as needed
 		worksheet.Cells[row, 2].Value = data.Email;
 		worksheet.Cells[row, 3].Value = size;
-		worksheet.Cells[row, 4].Value = data.Sendtime.GetDateTimeFormats();
-		worksheet.Cells[row, 5].Value = timeNow.GetDateTimeFormats();
-		worksheet.Cells[row, 6].Value = diff.ToString();
+		worksheet.Cells[row, 6].Value = diff;
 
 		// Save the package
 		package.Save();
