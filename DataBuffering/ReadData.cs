@@ -62,8 +62,8 @@ namespace DataAccessLayer
 							var size = Encoding.UTF8.GetByteCount(item.Info);
 							var timeNow = DateTime.Now;
                             var diff = (timeNow - data.Sendtime).Ticks * 100;
-
-                            Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}  ---  {diff}");
+							if (diff < 0) diff *= -1;
+							Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}  ---  {diff}");
 							Console.WriteLine("Count -- Number  --   User   --  Size    ---  Diff");
 							Console.WriteLine("-----------------------------------------------------------------");
 							// Create or load the Excel file

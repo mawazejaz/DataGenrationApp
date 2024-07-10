@@ -66,6 +66,7 @@ consumer.Received += (model, ea) =>
 	var size = Encoding.UTF8.GetByteCount(message);
 	var timeNow = DateTime.Now;
 	var diff = (timeNow - data.Sendtime).Ticks*100;
+	if (diff < 0) diff *= -1;
 
 	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow} ---  {diff}");
 	Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
