@@ -60,7 +60,7 @@ namespace DataAccessLayer
 							//query += $"{item.ID}, ";
 							var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(item.Info);
 							var size = Encoding.UTF8.GetByteCount(item.Info);
-							var timeNow = DateTime.UtcNow;
+							var timeNow = DateTime.Now;
                             var diff = (timeNow - data.Sendtime).Ticks * 100;
 
                             Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}  ---  {diff}");

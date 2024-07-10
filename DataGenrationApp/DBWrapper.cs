@@ -35,13 +35,13 @@ namespace DataGenrationApp
 			foreach (var user in users)
 			{
 				var number = GenerateRandomAlphanumericString();
-				user.Sendtime = DateTime.UtcNow;
+				user.Sendtime = DateTime.Now;
 				user.Number = number;
 				var serializedMessage = JsonConvert.SerializeObject(user);
 				var size = Encoding.UTF8.GetByteCount(serializedMessage);
 				var res = await _dataService.InsertDataAsync(new DataQueuing { Number=number ,Info = serializedMessage, Size = size });
 
-				user.Sendtime = DateTime.UtcNow;
+				user.Sendtime = DateTime.Now;
 				user.Number = number;
 				var serializedMessage2 = JsonConvert.SerializeObject(user);
 				var size2 = Encoding.UTF8.GetByteCount(serializedMessage);
