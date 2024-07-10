@@ -27,4 +27,4 @@ var serviceProvider = new ServiceCollection()
 	.BuildServiceProvider();
 
 var dbMapper = serviceProvider.GetRequiredService<IDBWrapper>();
-await dbMapper.Execute(2048);
+await dbMapper.Execute(4096);

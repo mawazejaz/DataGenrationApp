@@ -31,7 +31,7 @@ namespace DataAccessLayer
 				{
 					string selectQuery = @"
 										WITH CTE AS (
-											SELECT Top 2048
+											SELECT Top 4096
 												ID, 
 												Info, 
 												ISRead, 
@@ -83,7 +83,7 @@ namespace DataAccessLayer
 									worksheet.Cells[row, 1].Value = "No";
 									worksheet.Cells[row, 2].Value = "Email";
 									worksheet.Cells[row, 3].Value = "Size (Bytes)";
-									worksheet.Cells[row, 6].Value = "Difference (TimeSpan)";
+									worksheet.Cells[row, 4].Value = "Difference (TimeSpan)";
 									row++;
 								}
 
@@ -91,7 +91,7 @@ namespace DataAccessLayer
 								worksheet.Cells[row, 1].Value = data.Number; // Assuming 1 as no, you can increment this as needed
 								worksheet.Cells[row, 2].Value = data.Email;
 								worksheet.Cells[row, 3].Value = size;
-								worksheet.Cells[row, 6].Value = diff;
+								worksheet.Cells[row, 4].Value = diff;
 
 								// Save the package
 								package.Save();
