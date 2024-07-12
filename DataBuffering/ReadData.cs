@@ -31,7 +31,7 @@ namespace DataAccessLayer
 				{
 					string selectQuery = @"
 										WITH CTE AS (
-											SELECT Top 2048
+											SELECT Top 4096
 												ID, 
 												Info, 
 												ISRead, 
