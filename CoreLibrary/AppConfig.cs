@@ -48,6 +48,20 @@ namespace CoreLibrary
 		public static RabbitMqOptions RabbitMq =>
 			Configuration.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new RabbitMqOptions();
 
+		/// <summary>
+		/// The connectivity arm of the experiment: "OnNet" or "OffNet". Recorded in the run log
+		/// so a results file states its own condition rather than relying on the filename.
+		/// </summary>
+		public static string NetMode => Configuration.GetValue("NetMode", "OnNet")!;
+
+		/// <summary>
+		/// Assumed CPU package power, used ONLY to estimate energy when a real RAPL counter is
+		/// unavailable. Set it to your CPU's actual TDP and state it in the paper - the resulting
+		/// figure is a model, not a measurement, and the run log labels it as such.
+		/// 0 disables energy estimation entirely.
+		/// </summary>
+		public static double CpuTdpWatts => Configuration.GetValue("Power:CpuTdpWatts", 15.0);
+
 		/// <summary>How many users to generate / rows to drain per batch.</summary>
 		public static int BatchSize => Configuration.GetValue("BatchSize", 4096);
 

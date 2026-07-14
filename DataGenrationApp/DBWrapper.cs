@@ -1,4 +1,6 @@
 using System.Text;
+using CoreLibrary;
+using CoreLibrary.Metrics;
 using CoreLibrary.Models;
 using DataAccessLayer;
 using Newtonsoft.Json;
@@ -30,6 +32,12 @@ namespace DataGenrationApp
 		public async Task<int> Execute(int count = 5000)
 		{
 			var users = await _userService.GetUsersAsync(count);
+
+			// The producer's own cost (CPU, memory, energy, bytes emitted) was never recorded.
+			// It is half of the cloud-to-fog story, so it gets a run log like the consumers do.
+			var metrics = new RunMetrics("Sending");
+			using var runLog = new ExcelRunLog(FileName.SendingFileName());
+
 			var no = 1;
 
 			Console.WriteLine("################################################################");
@@ -44,10 +52,16 @@ namespace DataGenrationApp
 				// latency, and they may well run on another machine or in another timezone.
 				user.Sendtime = DateTime.UtcNow;
 
-				// Serialize exactly once. The old code serialized twice with two different
-				// Sendtime stamps, so the row stored in SQL and the message put on the queue
-				// described the same user with different payloads - and the size it printed was
-				// measured against the wrong one of the two.
+				// Serialize exactly ONCE, and use the same payload - and therefore the same
+				// Sendtime - for both transports.
+				//
+				// The old code serialized twice and re-stamped Sendtime in between, AFTER awaiting
+				// the Azure SQL insert. The SQL row (read by the buffering consumer) carried the
+				// earlier stamp and the queue message (read by the queuing consumer) carried the
+				// later one, so buffering's measured latency included the cloud insert round-trip
+				// and queuing's did not. That difference is not a property of the transports; it
+				// was an artefact of where the two timestamps were taken, and it biased the
+				// buffering-vs-queuing comparison in favour of queuing.
 				var serializedMessage = JsonConvert.SerializeObject(user);
 				var size = Encoding.UTF8.GetByteCount(serializedMessage);
 
@@ -58,11 +72,18 @@ namespace DataGenrationApp
 					Size = size
 				});
 
-				_rabbitMQService.SendMessage(serializedMessage);
+				_rabbitMQService.SendMessage(serializedMessage, size);
+
+				metrics.RecordSent(size);
+				runLog.Append(user.Number, user.Email, sentBytes: size, receivedBytes: size, latencyMs: 0);
 
 				Console.WriteLine($"{no++} ---- {user.Number}  --               {user.Email}                      --  {size}");
 				Console.WriteLine("-----------------------------------------------------------------");
 			}
+
+			var summary = metrics.Snapshot();
+			runLog.WriteSummary(summary);
+			MetricsConsole.Print(summary);
 
 			return users.Count;
 		}

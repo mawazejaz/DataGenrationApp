@@ -1,5 +1,6 @@
 using System.Text;
 using CoreLibrary;
+using CoreLibrary.Metrics;
 using CoreLibrary.Models;
 using Dapper;
 using Newtonsoft.Json;
@@ -12,7 +13,7 @@ namespace DataAccessLayer
 		/// Claims and processes one batch of unread rows.
 		/// Returns how many rows were processed - 0 means the queue is currently drained.
 		/// </summary>
-		Task<int> ReadBatchAsync(ExcelRunLog runLog, int startNo);
+		Task<int> ReadBatchAsync(ExcelRunLog runLog, RunMetrics metrics, int startNo);
 	}
 
 	public class DataService : IDataService
@@ -35,7 +36,8 @@ namespace DataAccessLayer
 			SET
 				ISRead = 'True',
 				DBTime = GETUTCDATE()
-			OUTPUT inserted.ID, inserted.Info, inserted.ISRead, inserted.DBTime
+			OUTPUT inserted.ID, inserted.Number, inserted.Info, inserted.ISRead,
+				   inserted.Size, inserted.SourceTime, inserted.DBTime
 			FROM CTE
 			WHERE DataQueuing.ID = CTE.ID;";
 
@@ -46,7 +48,7 @@ namespace DataAccessLayer
 			_dbConnectionFactory = dbConnectionFactory;
 		}
 
-		public async Task<int> ReadBatchAsync(ExcelRunLog runLog, int startNo)
+		public async Task<int> ReadBatchAsync(ExcelRunLog runLog, RunMetrics metrics, int startNo)
 		{
 			using var connection = _dbConnectionFactory.CreateConnection();
 
@@ -64,18 +66,23 @@ namespace DataAccessLayer
 					if (data is null)
 					{
 						Console.Error.WriteLine($"Row {item.ID} does not contain a valid Result payload; skipping.");
+						metrics.RecordMalformed();
 						continue;
 					}
 
-					var size = Encoding.UTF8.GetByteCount(item.Info);
+					// Size as the producer measured it, straight off the row, vs. what actually
+					// came back out of the database.
+					var sentBytes = item.Size;
+					var receivedBytes = Encoding.UTF8.GetByteCount(item.Info);
 
 					// Both ends stamp UTC. See the note in Receive.cs - the previous code compared
 					// local clocks and forced the result positive, which masked clock skew.
 					var latencyMs = (DateTime.UtcNow - data.Sendtime).TotalMilliseconds;
 
-					Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}   --  {size}  ---  {latencyMs:F1}");
+					Console.WriteLine($"{no++} -- {data.Number} -- {data.Email} -- {sentBytes} -- {receivedBytes} -- {latencyMs:F1}");
 
-					runLog.Append(data.Number, data.Email, size, latencyMs);
+					metrics.RecordMessage(sentBytes, receivedBytes, latencyMs);
+					runLog.Append(data.Number, data.Email, sentBytes, receivedBytes, latencyMs);
 				}
 
 				return items.Count;

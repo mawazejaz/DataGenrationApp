@@ -1,5 +1,6 @@
 using System.Net.NetworkInformation;
 using CoreLibrary;
+using CoreLibrary.Metrics;
 using DataAccessLayer;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -11,10 +12,12 @@ await using var serviceProvider = new ServiceCollection()
 
 var dataService = serviceProvider.GetRequiredService<IDataService>();
 
+var metrics = new RunMetrics("Buffering");
 using var runLog = new ExcelRunLog(FileName.BufferingFileName());
 
+Console.WriteLine($"[Buffering] {AppConfig.Db} / {AppConfig.NetMode} / batch {AppConfig.BatchSize}");
 Console.WriteLine("################################################################");
-Console.WriteLine("Count   --  Number----             User                  --  Size   ----  Latency (ms)");
+Console.WriteLine("Count -- Number  --   User   --  Sent  --  Recv  --  Latency (ms)");
 
 // Ctrl+C should flush the workbook rather than kill the run mid-write.
 using var shutdown = new CancellationTokenSource();
@@ -33,7 +36,7 @@ try
 	{
 		await WaitForInternetAsync(shutdown.Token);
 
-		var processed = await dataService.ReadBatchAsync(runLog, no);
+		var processed = await dataService.ReadBatchAsync(runLog, metrics, no);
 
 		// The old code did `no = await ReadData(...)` and ReadData returned 0 on an empty queue,
 		// which silently reset the running count back to zero every time the queue drained.
@@ -52,8 +55,9 @@ catch (OperationCanceledException)
 	// Ctrl+C - fall through and flush.
 }
 
-runLog.Flush();
-Console.WriteLine($"Stopped. {no - 1} row(s) processed.");
+var summary = metrics.Snapshot();
+runLog.WriteSummary(summary);
+MetricsConsole.Print(summary);
 
 static async Task WaitForInternetAsync(CancellationToken cancellationToken)
 {

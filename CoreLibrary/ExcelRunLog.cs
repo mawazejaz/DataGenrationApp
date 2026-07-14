@@ -1,15 +1,20 @@
+using CoreLibrary.Metrics;
 using OfficeOpenXml;
 
 namespace CoreLibrary
 {
 	/// <summary>
-	/// Appends one row per processed message to an .xlsx run log.
+	/// The run log for one program under one experiment condition.
 	///
-	/// The workbook is opened once and held for the lifetime of the run; rows are flushed to
-	/// disk every <see cref="FlushEvery"/> appends and again on dispose. The previous code
-	/// re-opened and re-saved the *entire* workbook for every single message, which made a
-	/// 4096-message run quadratic in disk I/O and dominated the measured latency it was
-	/// supposed to be recording.
+	/// Produces two sheets:
+	///   "Sheet1"  - one row per message (the raw observations).
+	///   "Summary" - the per-run performance parameters (latency distribution, throughput,
+	///               CPU, memory, network load, energy). This is what a results table is built
+	///               from; it is written once, at the end of the run.
+	///
+	/// The workbook is opened once and flushed every <see cref="FlushEvery"/> rows. The previous
+	/// implementation re-opened and re-saved the entire workbook per message, so the logger's own
+	/// cost grew with the row count - and therefore with batch size, the independent variable.
 	///
 	/// Thread-safe: RabbitMQ delivers on its own dispatch thread.
 	/// </summary>
@@ -19,7 +24,7 @@ namespace CoreLibrary
 
 		private readonly object _gate = new();
 		private readonly ExcelPackage _package;
-		private readonly ExcelWorksheet _worksheet;
+		private readonly ExcelWorksheet _messages;
 
 		private int _nextRow;
 		private int _unflushed;
@@ -30,35 +35,96 @@ namespace CoreLibrary
 			ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 
 			_package = new ExcelPackage(new FileInfo(filePath));
-			_worksheet = _package.Workbook.Worksheets["Sheet1"] ?? _package.Workbook.Worksheets.Add("Sheet1");
-			_nextRow = (_worksheet.Dimension?.Rows ?? 0) + 1;
+			_messages = _package.Workbook.Worksheets["Sheet1"] ?? _package.Workbook.Worksheets.Add("Sheet1");
+			_nextRow = (_messages.Dimension?.Rows ?? 0) + 1;
 
 			if (_nextRow == 1)
 			{
-				_worksheet.Cells[1, 1].Value = "Number";
-				_worksheet.Cells[1, 2].Value = "Email";
-				_worksheet.Cells[1, 3].Value = "Size (Bytes)";
-				_worksheet.Cells[1, 4].Value = "Latency (ms)";
+				WriteHeader();
 				_nextRow = 2;
 			}
 		}
 
-		public void Append(string number, string email, int sizeBytes, double latencyMs)
+		private void WriteHeader()
+		{
+			_messages.Cells[1, 1].Value = "No";
+			_messages.Cells[1, 2].Value = "Number";
+			_messages.Cells[1, 3].Value = "Email";
+			_messages.Cells[1, 4].Value = "Sent (Bytes)";
+			_messages.Cells[1, 5].Value = "Received (Bytes)";
+			_messages.Cells[1, 6].Value = "Byte Diff";
+
+			// Both units are emitted on purpose. The nanosecond column is what the original code
+			// wrote (TimeSpan.Ticks * 100 == nanoseconds), so existing analyses that divide by 1e9
+			// to get seconds keep working against new run logs. The millisecond column is the
+			// readable one. They are the same measurement, not two measurements.
+			_messages.Cells[1, 7].Value = "Latency (ns)";
+			_messages.Cells[1, 8].Value = "Latency (ms)";
+
+			_messages.Cells[1, 9].Value = "Received (UTC)";
+			_messages.Cells[1, 1, 1, 9].Style.Font.Bold = true;
+		}
+
+		/// <param name="sentBytes">Payload size as recorded by the producer. 0 if unknown.</param>
+		/// <param name="receivedBytes">Payload size as measured on arrival.</param>
+		public void Append(string number, string email, int sentBytes, int receivedBytes, double latencyMs)
 		{
 			lock (_gate)
 			{
 				ObjectDisposedException.ThrowIf(_disposed, this);
 
-				_worksheet.Cells[_nextRow, 1].Value = number;
-				_worksheet.Cells[_nextRow, 2].Value = email;
-				_worksheet.Cells[_nextRow, 3].Value = sizeBytes;
-				_worksheet.Cells[_nextRow, 4].Value = latencyMs;
+				var row = _nextRow;
+
+				_messages.Cells[row, 1].Value = row - 1;
+				_messages.Cells[row, 2].Value = number;
+				_messages.Cells[row, 3].Value = email;
+				_messages.Cells[row, 4].Value = sentBytes;
+				_messages.Cells[row, 5].Value = receivedBytes;
+				_messages.Cells[row, 6].Value = sentBytes > 0 ? sentBytes - receivedBytes : 0;
+				_messages.Cells[row, 7].Value = latencyMs * 1_000_000.0;  // ns
+				_messages.Cells[row, 8].Value = latencyMs;
+				_messages.Cells[row, 9].Value = DateTime.UtcNow.ToString("O");
+
 				_nextRow++;
 
 				if (++_unflushed >= FlushEvery)
 				{
 					FlushCore();
 				}
+			}
+		}
+
+		/// <summary>
+		/// Writes the per-run summary sheet. Call once, at the end of the run.
+		/// </summary>
+		public void WriteSummary(RunSummary summary)
+		{
+			lock (_gate)
+			{
+				ObjectDisposedException.ThrowIf(_disposed, this);
+
+				var sheet = _package.Workbook.Worksheets["Summary"]
+							?? _package.Workbook.Worksheets.Add("Summary");
+
+				sheet.Cells[1, 1].Value = "Metric";
+				sheet.Cells[1, 2].Value = "Value";
+				sheet.Cells[1, 3].Value = "Unit";
+				sheet.Cells[1, 1, 1, 3].Style.Font.Bold = true;
+
+				var row = 2;
+
+				foreach (var (metric, value, unit) in summary.ToRows())
+				{
+					sheet.Cells[row, 1].Value = metric;
+					sheet.Cells[row, 2].Value = value;
+					sheet.Cells[row, 3].Value = unit;
+					row++;
+				}
+
+				sheet.Cells[1, 1, row - 1, 3].AutoFitColumns();
+
+				_unflushed++;
+				FlushCore();
 			}
 		}
 

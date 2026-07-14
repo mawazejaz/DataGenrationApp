@@ -1,10 +1,13 @@
 using System.Net.NetworkInformation;
 using System.Text;
 using CoreLibrary;
+using CoreLibrary.Metrics;
 using CoreLibrary.Models;
 using Newtonsoft.Json;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
+
+const string SentBytesHeader = "x-sent-bytes";
 
 await WaitForInternetAsync();
 
@@ -26,12 +29,15 @@ channel.QueueDeclare(queue: rabbit.QueueName,
 					 autoDelete: false,
 					 arguments: null);
 
-// Opened once and flushed periodically, instead of re-opening and re-saving the whole
-// workbook for every message.
+var metrics = new RunMetrics("Queuing");
+
+// Opened once and flushed periodically, instead of re-opening and re-saving the whole workbook
+// for every message - which made the logger's cost grow with batch size, the independent variable.
 using var runLog = new ExcelRunLog(FileName.QueuingFileName());
 
+Console.WriteLine($"[Queuing] {AppConfig.Db} / {AppConfig.NetMode} / batch {AppConfig.BatchSize}");
 Console.WriteLine("################################################################");
-Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time (UTC) ---  Latency (ms)");
+Console.WriteLine("Count -- Number  --   User   --  Sent  --  Recv  --  Latency (ms)");
 
 var no = 1;
 var consumer = new EventingBasicConsumer(channel);
@@ -40,30 +46,35 @@ consumer.Received += (_, ea) =>
 {
 	try
 	{
-		var message = Encoding.UTF8.GetString(ea.Body.ToArray());
+		var body = ea.Body.ToArray();
+		var message = Encoding.UTF8.GetString(body);
 		var data = JsonConvert.DeserializeObject<Result>(message);
 
 		if (data is null)
 		{
 			Console.Error.WriteLine("Skipping message that did not deserialize to a Result.");
+			metrics.RecordMalformed();
 			return;
 		}
 
-		var size = Encoding.UTF8.GetByteCount(message);
+		var receivedBytes = body.Length;
+		var sentBytes = ReadSentBytesHeader(ea) ?? 0;
 
 		// Both ends stamp UTC, so this is a real elapsed time. The old code compared two
-		// DateTime.Now values from potentially different machines, then took the absolute
-		// value - which silently turned clock skew into plausible-looking latency.
-		// A negative value here means the clocks disagree; that is worth seeing, not hiding.
+		// DateTime.Now values from potentially different machines, then took the absolute value -
+		// which silently turned clock skew into plausible-looking latency. A negative value here
+		// means the clocks disagree; that is worth seeing, not hiding.
 		var latencyMs = (DateTime.UtcNow - data.Sendtime).TotalMilliseconds;
 
-		Console.WriteLine($"{no++}   -- {data.Number} --   {data.Email}   --  {size}   --- {data.Sendtime:HH:mm:ss.fff} ---  {latencyMs:F1}");
+		Console.WriteLine($"{no++} -- {data.Number} -- {data.Email} -- {sentBytes} -- {receivedBytes} -- {latencyMs:F1}");
 
-		runLog.Append(data.Number, data.Email, size, latencyMs);
+		metrics.RecordMessage(sentBytes, receivedBytes, latencyMs);
+		runLog.Append(data.Number, data.Email, sentBytes, receivedBytes, latencyMs);
 	}
 	catch (Exception ex)
 	{
 		Console.Error.WriteLine($"Failed to handle message: {ex.Message}");
+		metrics.RecordMalformed();
 	}
 };
 
@@ -71,10 +82,30 @@ channel.BasicConsume(queue: rabbit.QueueName,
 					 autoAck: true,
 					 consumer: consumer);
 
-Console.WriteLine(" Press [enter] to exit.");
+Console.WriteLine(" Press [enter] to finish the run and write the summary.");
 Console.ReadLine();
 
-// runLog is flushed and saved by its using-block on the way out.
+var summary = metrics.Snapshot();
+runLog.WriteSummary(summary);
+MetricsConsole.Print(summary);
+
+static int? ReadSentBytesHeader(BasicDeliverEventArgs ea)
+{
+	if (ea.BasicProperties?.Headers is null ||
+		!ea.BasicProperties.Headers.TryGetValue(SentBytesHeader, out var raw))
+	{
+		return null;
+	}
+
+	// AMQP header integers arrive boxed; strings arrive as byte[].
+	return raw switch
+	{
+		int i => i,
+		long l => (int)l,
+		byte[] bytes when int.TryParse(Encoding.UTF8.GetString(bytes), out var parsed) => parsed,
+		_ => null
+	};
+}
 
 static async Task WaitForInternetAsync()
 {
