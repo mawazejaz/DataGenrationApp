@@ -8,6 +8,13 @@ namespace CoreLibrary.Metrics
 	{
 		// --- Experiment condition (what was varied) ---
 		public string Program { get; init; } = "";
+
+		/// <summary>
+		/// The producer. Its "latency" is the per-message emit cost (SQL insert + queue publish),
+		/// NOT a transit time - the stage labels below reflect that.
+		/// </summary>
+		public bool IsProducer => Program.Equals("Sending", StringComparison.OrdinalIgnoreCase);
+
 		public string Db { get; init; } = "";
 		public string NetMode { get; init; } = "";
 		public int BatchSize { get; init; }
@@ -191,7 +198,7 @@ namespace CoreLibrary.Metrics
 			yield return ("Delivery ratio", DeliveryRatioPercent, "%");
 			yield return ("Duplicates", DuplicateCount, "count");
 			yield return ("Out of order", OutOfOrderCount, "count");
-			yield return ("Out of order", OutOfOrderPercent, "%");
+			yield return ("Out of order rate", OutOfOrderPercent, "%");
 			yield return ("Malformed messages", MalformedCount, "count");
 
 			yield return ("-- DATA SIZE --", null, "");
@@ -212,11 +219,23 @@ namespace CoreLibrary.Metrics
 			yield return ("Latency coeff. of variation", LatencyCoefficientOfVariation, "ratio");
 
 			yield return ("-- LATENCY (decomposed) --", null, "");
-			yield return ("Ingest: send -> cloud DB", IngestMeanMs, "ms");
-			yield return ("Dwell: in cloud DB (skew-free)", DwellMeanMs, "ms");
-			yield return ("Dwell p95", DwellP95Ms, "ms");
-			yield return ("Delivery: DB claim -> fog", DeliveryMeanMs, "ms");
-			yield return ("Dwell share of latency", DwellShareOfLatencyPercent, "%");
+
+			if (IsProducer)
+			{
+				// On the producer the two stages are what it actually does, and "latency" above is
+				// the per-message emit cost, not a transit time. Labelled distinctly so the two
+				// cannot be confused when the sheets are read side by side.
+				yield return ("Emit: cloud SQL insert", IngestMeanMs, "ms");
+				yield return ("Emit: queue publish", DeliveryMeanMs, "ms");
+			}
+			else
+			{
+				yield return ("Ingest: send -> cloud DB", IngestMeanMs, "ms");
+				yield return ("Dwell: in cloud DB (skew-free)", DwellMeanMs, "ms");
+				yield return ("Dwell p95", DwellP95Ms, "ms");
+				yield return ("Delivery: DB claim -> fog", DeliveryMeanMs, "ms");
+				yield return ("Dwell share of latency", DwellShareOfLatencyPercent, "%");
+			}
 
 			yield return ("-- JITTER --", null, "");
 			yield return ("Jitter (RFC 3550, skew-free)", JitterRfc3550Ms, "ms");

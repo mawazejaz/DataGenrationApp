@@ -137,18 +137,18 @@ namespace CoreLibrary.Metrics
 				_prevSentUtc = obs.SentUtc;
 				_prevReceivedUtc = obs.ReceivedUtc;
 
-				_firstMessageUtc ??= obs.ReceivedUtc;
-				_lastMessageUtc = obs.ReceivedUtc;
-			}
-		}
+				// Earliest and latest ARRIVAL, not first- and last-recorded. In the live consumers
+				// these coincide, but taking them as min/max means drain time can never come out
+				// negative - a duration that can go negative is a trap for whoever reads it.
+				if (_firstMessageUtc is null || obs.ReceivedUtc < _firstMessageUtc)
+				{
+					_firstMessageUtc = obs.ReceivedUtc;
+				}
 
-		/// <summary>Record bytes emitted by a producer.</summary>
-		public void RecordSent(int payloadBytes)
-		{
-			lock (_gate)
-			{
-				_messageCount++;
-				_payloadBytesOut += payloadBytes;
+				if (_lastMessageUtc is null || obs.ReceivedUtc > _lastMessageUtc)
+				{
+					_lastMessageUtc = obs.ReceivedUtc;
+				}
 			}
 		}
 

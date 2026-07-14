@@ -74,6 +74,52 @@ namespace CoreLibrary
 			TimeSpan.FromMilliseconds(Configuration.GetValue("OfflineRetryDelayMs", 5000));
 
 		/// <summary>
+		/// Where every run log is written. All three programs share it, on whatever machine they
+		/// run, so a run's results never land in some bin\Debug directory and get lost.
+		///
+		/// Resolved in this order:
+		///   1. The ResultsFolder setting / environment variable, if set (absolute or relative).
+		///   2. &lt;repo root&gt;\CoreLibrary\Results - found by walking up from the executable until
+		///      the .sln turns up, so it works regardless of the working directory.
+		///   3. &lt;executable&gt;\Results - the fallback when there is no source tree next to the
+		///      binary, e.g. a published build on the Azure VM. Better a predictable folder beside
+		///      the exe than a crash or a silent write to nowhere.
+		///
+		/// The directory is created if it does not exist.
+		/// </summary>
+		public static string ResultsFolder
+		{
+			get
+			{
+				var configured = Configuration.GetValue<string>("ResultsFolder");
+
+				var folder = !string.IsNullOrWhiteSpace(configured)
+					? Path.GetFullPath(configured)
+					: FindRepoResultsFolder() ?? Path.Combine(AppContext.BaseDirectory, "Results");
+
+				Directory.CreateDirectory(folder);
+				return folder;
+			}
+		}
+
+		private static string? FindRepoResultsFolder()
+		{
+			var dir = new DirectoryInfo(AppContext.BaseDirectory);
+
+			while (dir is not null)
+			{
+				if (dir.EnumerateFiles("*.sln").Any())
+				{
+					return Path.Combine(dir.FullName, "CoreLibrary", "Results");
+				}
+
+				dir = dir.Parent;
+			}
+
+			return null;
+		}
+
+		/// <summary>
 		/// Prefix applied to the generated .xlsx run logs, so a file states which experiment
 		/// condition produced it. Defaults to "{Db}_{BatchSize}_", e.g. "Cloud_4096_".
 		/// Set it explicitly to record the other conditions too, e.g. "offNet_Edge_4096_".

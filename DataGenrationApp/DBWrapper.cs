@@ -33,9 +33,13 @@ namespace DataGenrationApp
 		{
 			var users = await _userService.GetUsersAsync(count);
 
-			// The producer's own cost (CPU, memory, energy, bytes emitted) was never recorded.
-			// It is half of the cloud-to-fog story, so it gets a run log like the consumers do.
-			var metrics = new RunMetrics("Sending");
+			// The producer's own cost (CPU, memory, energy, bytes emitted, per-message emit time)
+			// was never recorded. It is half of the cloud-to-fog story, so it now collects the same
+			// parameter set as the two receivers and writes its own run log.
+			var connectivity = new ConnectivityTracker();
+			await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay);
+
+			var metrics = new RunMetrics("Sending", connectivity);
 			using var runLog = new ExcelRunLog(FileName.SendingFileName());
 
 			var no = 1;
@@ -70,6 +74,13 @@ namespace DataGenrationApp
 				var serializedMessage = JsonConvert.SerializeObject(user);
 				var size = Encoding.UTF8.GetByteCount(serializedMessage);
 
+				// The producer measures its own per-message emit cost, split into the two things
+				// it actually does. The SQL insert time is worth watching: in the old code the
+				// queue message was timestamped AFTER this await completed while the SQL row was
+				// timestamped before it, so precisely this quantity was being added to buffering's
+				// measured latency and withheld from queuing's. Now it is a number you can read.
+				var emitStart = DateTime.UtcNow;
+
 				await _dataService.InsertDataAsync(new DataQueuing
 				{
 					Number = user.Number,
@@ -77,10 +88,26 @@ namespace DataGenrationApp
 					Size = size
 				});
 
+				var afterInsert = DateTime.UtcNow;
+
 				_rabbitMQService.SendMessage(serializedMessage, size);
 
-				metrics.RecordSent(size);
-				runLog.Append(user.Number, user.Email, sentBytes: size, receivedBytes: size, latencyMs: 0);
+				var emitEnd = DateTime.UtcNow;
+
+				var insertMs = (afterInsert - emitStart).TotalMilliseconds;
+				var publishMs = (emitEnd - afterInsert).TotalMilliseconds;
+
+				metrics.Record(new MessageObservation(
+					Seq: user.Seq,
+					SentBytes: size,
+					ReceivedBytes: size,
+					SentUtc: emitStart,
+					ReceivedUtc: emitEnd,        // "latency" here = total emit cost per message
+					IngestMs: insertMs,          // -> cloud SQL insert
+					DeliveryMs: publishMs));     // -> RabbitMQ publish
+
+				runLog.Append(user.Number, user.Email, sentBytes: size, receivedBytes: size,
+							  latencyMs: (emitEnd - emitStart).TotalMilliseconds);
 
 				Console.WriteLine($"{no++} ---- {user.Number}  --               {user.Email}                      --  {size}");
 				Console.WriteLine("-----------------------------------------------------------------");
