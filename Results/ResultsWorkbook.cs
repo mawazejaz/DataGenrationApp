@@ -1,3 +1,4 @@
+using CoreLibrary.Metrics;
 using OfficeOpenXml;
 using OfficeOpenXml.Style;
 
@@ -9,48 +10,57 @@ namespace Results
 	/// </summary>
 	public static class ResultsWorkbook
 	{
-		/// <summary>Every metric emitted by RunSummary, in the order it should appear.</summary>
-		private static readonly string[] AllMetrics =
+		/// <summary>
+		/// Every metric, in RunSummary's own order, derived FROM RunSummary rather than restated
+		/// here.
+		///
+		/// This used to be a hand-written list, which meant every parameter added to RunSummary had
+		/// to be remembered in a second place - and anything forgotten silently vanished from the
+		/// results workbook while still being collected. Asking RunSummary itself makes that class
+		/// of omission impossible.
+		///
+		/// Both the producer and the consumer shapes are walked, because ToRows() varies by program
+		/// (the producer reports emit stages, the consumers report dwell stages).
+		/// </summary>
+		private static List<(string Metric, bool IsSection)> MetricOrder(IEnumerable<RunRecord> records)
 		{
-			"Clock offset vs reference", "Clock uncertainty (+/-)", "Clock reference",
+			var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			var order = new List<(string, bool)>();
 
-			"Wall clock", "Drain time (first->last msg)", "Drain rate",
-			"Outage total", "Outage count", "Longest outage",
+			foreach (var program in new[] { "Buffering", "Sending" })
+			{
+				var template = new RunSummary { Program = program };
 
-			"Messages processed", "Expected (highest seq seen)", "Unique messages",
-			"Lost messages (lower bound)", "Delivery ratio", "Duplicates", "Out of order",
-			"Out of order rate", "Malformed messages",
+				foreach (var (metric, value, unit) in template.ToRows())
+				{
+					var isSection = value is null && unit.Length == 0 &&
+									metric.StartsWith("--", StringComparison.Ordinal);
 
-			"Data sent (payload)", "Data received (payload)", "Byte difference (sent - received)",
-			"Mean message size",
+					if (seen.Add(metric))
+					{
+						order.Add((metric, isSection));
+					}
+				}
+			}
 
-			"Latency mean", "Latency 95% CI (+/-)", "Latency p50 (median)", "Latency p95",
-			"Latency p99", "Latency min", "Latency max", "Latency std dev",
-			"Latency coeff. of variation",
+			// Anything present in the files but unknown to the current RunSummary - e.g. a log
+			// written by an older or newer build. Appended rather than dropped: a metric that was
+			// measured should never disappear just because this binary does not recognise it.
+			var extras = records
+				.SelectMany(r => r.Metrics)
+				.Where(m => !seen.Contains(m))
+				.Distinct(StringComparer.OrdinalIgnoreCase)
+				.OrderBy(m => m, StringComparer.OrdinalIgnoreCase)
+				.ToList();
 
-			"Ingest: send -> cloud DB", "Dwell: in cloud DB (skew-free)", "Dwell p95",
-			"Delivery: DB claim -> fog", "Dwell share of latency",
-			"Emit: cloud SQL insert", "Emit: queue publish",
+			if (extras.Count > 0)
+			{
+				order.Add(("-- UNRECOGNISED (from other builds) --", true));
+				order.AddRange(extras.Select(m => (m, false)));
+			}
 
-			"Jitter (RFC 3550, skew-free)", "Mean |IPDV|",
-
-			"Peak backlog", "Final backlog",
-
-			"Throughput (wall clock)", "Goodput (while draining)", "Message rate",
-
-			"CPU time", "CPU utilisation (of 1 core)", "CPU utilisation (of machine)",
-			"CPU cost per message", "CPU cost per KB", "GC pause total", "Threads",
-
-			"Working set delta", "Peak working set", "Managed heap delta", "Total allocated",
-			"Allocated per message", "GC collections (gen0)", "GC collections (gen1)",
-			"GC collections (gen2)",
-
-			"NIC bytes sent (host-wide)", "NIC bytes received (host-wide)", "Protocol overhead",
-			"Payload efficiency",
-
-			"Energy", "Average power", "Energy per message", "Energy per MB", "Efficiency",
-			"Energy source", "Assumed CPU power (if estimated)"
-		};
+			return order;
+		}
 
 		public static void Write(
 			string outputPath,
@@ -63,7 +73,8 @@ namespace Results
 			using var package = new ExcelPackage();
 
 			WriteTable1(package, conditions);
-			WriteAllMetrics(package, conditions);
+			WriteResources(package, conditions);
+			WriteAllMetrics(package, conditions, records);
 			WriteRunIndex(package, records, skipped);
 
 			package.SaveAs(new FileInfo(outputPath));
@@ -167,10 +178,148 @@ namespace Results
 		}
 
 		/// <summary>
+		/// The resource cost of each mechanism: CPU, memory, power and network load, one row per
+		/// program per condition.
+		///
+		/// This is the "what did it cost?" table, as opposed to Table 1's "how fast was it?".
+		/// Latency alone cannot answer whether queuing wins because it is genuinely better or
+		/// because it burns more CPU and energy to get there.
+		/// </summary>
+		private static void WriteResources(ExcelPackage package, List<ConditionResult> conditions)
+		{
+			var sheet = package.Workbook.Worksheets.Add("Resources");
+
+			string[] headers =
+			{
+				"DB", "Net", "Batch", "Program",
+				// CPU
+				"CPU (s)", "CPU % (1 core)", "CPU ms/msg", "CPU ms/KB", "GC pause (ms)", "Threads",
+				// Memory
+				"Working set delta (MB)", "Peak working set (MB)", "Managed heap delta (MB)",
+				"Total allocated (MB)", "Alloc/msg (B)", "GC gen0", "GC gen1", "GC gen2",
+				// Power
+				"Energy (J)", "Avg power (W)", "Energy/msg (mJ)", "Energy/MB (J)", "Mbps per W",
+				"Energy source",
+				// Network
+				"NIC sent (MB)", "NIC recv (MB)", "Payload (MB)", "Protocol overhead (MB)",
+				"Payload efficiency (%)", "Throughput (Mbps)", "Goodput (Mbps)"
+			};
+
+			for (var i = 0; i < headers.Length; i++)
+			{
+				sheet.Cells[1, i + 1].Value = headers[i];
+			}
+
+			sheet.Cells[1, 1, 1, headers.Length].Style.Font.Bold = true;
+			sheet.Cells[1, 1, 1, headers.Length].Style.Fill.PatternType = ExcelFillStyle.Solid;
+			sheet.Cells[1, 1, 1, headers.Length].Style.Fill.BackgroundColor.SetColor(
+				System.Drawing.Color.LightGray);
+			sheet.Cells[1, 1, 1, headers.Length].Style.WrapText = true;
+
+			var row = 2;
+
+			foreach (var c in conditions)
+			{
+				foreach (var (program, r) in new[]
+						 {
+							 ("Sending", c.Sending),
+							 ("Queuing", c.Queuing),
+							 ("Buffering", c.Buffering)
+						 })
+				{
+					sheet.Cells[row, 1].Value = c.Db;
+					sheet.Cells[row, 2].Value = c.NetMode;
+					sheet.Cells[row, 3].Value = c.BatchSize;
+					sheet.Cells[row, 4].Value = program;
+
+					if (r is null)
+					{
+						sheet.Cells[row, 5].Value = "no run";
+						sheet.Cells[row, 5].Style.Font.Color.SetColor(System.Drawing.Color.Red);
+						row++;
+						continue;
+					}
+
+					// CPU
+					Put(sheet, row, 5, r.Number("CPU time"));
+					Put(sheet, row, 6, r.Number("CPU utilisation (of 1 core)"));
+					Put(sheet, row, 7, r.Number("CPU cost per message"));
+					Put(sheet, row, 8, r.Number("CPU cost per KB"));
+					Put(sheet, row, 9, r.Number("GC pause total"));
+					Put(sheet, row, 10, r.Number("Threads"));
+
+					// Memory - reported in MB; bytes are unreadable at this scale.
+					Put(sheet, row, 11, Mb(r.Number("Working set delta")));
+					Put(sheet, row, 12, Mb(r.Number("Peak working set")));
+					Put(sheet, row, 13, Mb(r.Number("Managed heap delta")));
+					Put(sheet, row, 14, Mb(r.Number("Total allocated")));
+					Put(sheet, row, 15, r.Number("Allocated per message"));
+					Put(sheet, row, 16, r.Number("GC collections (gen0)"));
+					Put(sheet, row, 17, r.Number("GC collections (gen1)"));
+					Put(sheet, row, 18, r.Number("GC collections (gen2)"));
+
+					// Power
+					Put(sheet, row, 19, r.Number("Energy"));
+					Put(sheet, row, 20, r.Number("Average power"));
+					Put(sheet, row, 21, r.Number("Energy per message"));
+					Put(sheet, row, 22, r.Number("Energy per MB"));
+					Put(sheet, row, 23, r.Number("Efficiency"));
+
+					// Provenance travels WITH the number, in the same row. An energy figure that is
+					// a CPU-time x TDP model must never be read as measured power, and the only
+					// reliable way to prevent that is to make the caveat impossible to miss.
+					var source = r.Text("Energy source");
+					sheet.Cells[row, 24].Value = source;
+
+					if (source.StartsWith("ESTIMATE", StringComparison.OrdinalIgnoreCase))
+					{
+						sheet.Cells[row, 19, row, 24].Style.Font.Color.SetColor(
+							System.Drawing.Color.DarkOrange);
+						sheet.Cells[row, 19, row, 24].Style.Font.Italic = true;
+					}
+
+					// Network
+					Put(sheet, row, 25, Mb(r.Number("NIC bytes sent (host-wide)")));
+					Put(sheet, row, 26, Mb(r.Number("NIC bytes received (host-wide)")));
+					Put(sheet, row, 27, Mb(Math.Max(r.Number("Data received (payload)"),
+												   r.Number("Data sent (payload)"))));
+					Put(sheet, row, 28, Mb(r.Number("Protocol overhead")));
+					Put(sheet, row, 29, r.Number("Payload efficiency"));
+					Put(sheet, row, 30, r.Number("Throughput (wall clock)"));
+					Put(sheet, row, 31, r.Number("Goodput (while draining)"));
+
+					sheet.Cells[row, 5, row, 31].Style.Numberformat.Format = "0.###";
+					row++;
+				}
+			}
+
+			sheet.Cells[1, 1, Math.Max(1, row - 1), headers.Length].AutoFitColumns();
+			sheet.View.FreezePanes(2, 5);
+
+			// The two caveats that decide whether these columns can be quoted at all.
+			row++;
+			sheet.Cells[row, 1].Value =
+				"POWER: rows in orange are a MODEL (CPU-time x assumed TDP), not a measurement. " +
+				"Only rows whose Energy source says MEASURED come from the CPU's own RAPL counter.";
+			sheet.Cells[row, 1].Style.Font.Italic = true;
+			sheet.Cells[row, 1].Style.Font.Color.SetColor(System.Drawing.Color.DarkOrange);
+			row++;
+			sheet.Cells[row, 1].Value =
+				"NETWORK: NIC counters are HOST-WIDE, not per-process - they bound this run's " +
+				"network load rather than isolate it. Keep the machine otherwise idle if you quote " +
+				"them. The Payload columns are exact.";
+			sheet.Cells[row, 1].Style.Font.Italic = true;
+		}
+
+		private static double Mb(double bytes) =>
+			double.IsNaN(bytes) ? double.NaN : bytes / 1_048_576.0;
+
+		/// <summary>
 		/// Every metric, for every program, in every condition. One column per run; this is the
 		/// sheet to pull any figure from that Table 1 does not carry.
 		/// </summary>
-		private static void WriteAllMetrics(ExcelPackage package, List<ConditionResult> conditions)
+		private static void WriteAllMetrics(
+			ExcelPackage package, List<ConditionResult> conditions, List<RunRecord> records)
 		{
 			var sheet = package.Workbook.Worksheets.Add("AllMetrics");
 
@@ -201,9 +350,20 @@ namespace Results
 
 			var row = 3;
 
-			foreach (var metric in AllMetrics)
+			foreach (var (metric, isSection) in MetricOrder(records))
 			{
 				sheet.Cells[row, 1].Value = metric;
+
+				if (isSection)
+				{
+					sheet.Cells[row, 1, row, Math.Max(1, col - 1)].Style.Font.Bold = true;
+					sheet.Cells[row, 1, row, Math.Max(1, col - 1)].Style.Fill.PatternType =
+						ExcelFillStyle.Solid;
+					sheet.Cells[row, 1, row, Math.Max(1, col - 1)].Style.Fill.BackgroundColor
+						.SetColor(System.Drawing.Color.Gainsboro);
+					row++;
+					continue;
+				}
 
 				foreach (var (c, record) in columns)
 				{

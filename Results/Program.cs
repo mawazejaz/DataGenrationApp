@@ -112,10 +112,57 @@ if (unmeasured > 0)
 	Console.WriteLine("  be corrected retrospectively - the offset was never captured.");
 }
 
+// Resource cost: what each mechanism spent to achieve the latency above.
+Console.WriteLine("=== Resources (CPU / memory / power / network) ===");
+Console.WriteLine($"{"Net",-7} {"Batch",6} {"Program",-10} {"CPU (s)",8} {"CPU ms/msg",11} " +
+				  $"{"Peak WS (MB)",13} {"Energy (J)",11} {"Avg W",7} {"Payload (MB)",13} {"Mbps",7}");
+
+foreach (var c in conditions)
+{
+	foreach (var (program, r) in new[]
+			 {
+				 ("Sending", c.Sending), ("Queuing", c.Queuing), ("Buffering", c.Buffering)
+			 })
+	{
+		if (r is null)
+		{
+			continue;
+		}
+
+		var payloadMb = Math.Max(r.Number("Data received (payload)"), r.Number("Data sent (payload)"))
+						/ 1_048_576.0;
+
+		// Mark modelled energy inline. A CPU-time x TDP estimate must never read as measured power.
+		var estimated = r.Text("Energy source").StartsWith("ESTIMATE", StringComparison.OrdinalIgnoreCase);
+
+		Console.WriteLine(
+			$"{c.NetMode,-7} {c.BatchSize,6} {program,-10} {r.Number("CPU time"),8:F2} " +
+			$"{r.Number("CPU cost per message"),11:F3} " +
+			$"{r.Number("Peak working set") / 1_048_576.0,13:F1} " +
+			$"{r.Number("Energy"),11:F2}{(estimated ? "*" : " ")} " +
+			$"{r.Number("Average power"),6:F2} {payloadMb,13:F2} " +
+			$"{r.Number("Throughput (wall clock)"),7:F2}");
+	}
+}
+
+if (records.Any(r => r.Text("Energy source").StartsWith("ESTIMATE", StringComparison.OrdinalIgnoreCase)))
+{
+	Console.WriteLine();
+	Console.WriteLine("  * Energy is a MODEL (CPU-time x assumed TDP), not a measurement.");
+	Console.WriteLine("    Do not report it as measured power. Only rows whose Energy source says");
+	Console.WriteLine("    MEASURED come from the CPU's own RAPL counter.");
+}
+
+Console.WriteLine();
+Console.WriteLine("  NOTE: NIC counters are host-wide, not per-process - they bound the run's");
+Console.WriteLine("        network load rather than isolate it. Payload figures are exact.");
+
 Console.WriteLine();
 Console.WriteLine($"Written: {output}");
-Console.WriteLine("  Sheet 'Table1'     - the paper's results table, with a significance column");
-Console.WriteLine("  Sheet 'AllMetrics' - every metric x every program (Sending/Queuing/Buffering)");
+Console.WriteLine("  Sheet 'Table1'     - the paper's results table (latency, gain, clock-corrected)");
+Console.WriteLine("  Sheet 'Resources'  - CPU, memory, power and network, per program per condition");
+Console.WriteLine("  Sheet 'AllMetrics' - every metric x every program (derived from RunSummary,");
+Console.WriteLine("                       so nothing collected can go missing here)");
 Console.WriteLine("  Sheet 'Runs'       - which files were read, and which were skipped");
 
 return 0;

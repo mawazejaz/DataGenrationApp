@@ -20,6 +20,9 @@ namespace Results
 		public string FilePath { get; }
 		public string FileName => Path.GetFileName(FilePath);
 
+		/// <summary>Every metric name this file actually carries.</summary>
+		public IEnumerable<string> Metrics => _values.Keys;
+
 		public string Program => Text("Program");
 		public string Db => Text("Database");
 		public string NetMode => Text("Network mode");
