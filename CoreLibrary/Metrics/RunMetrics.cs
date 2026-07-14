@@ -60,6 +60,11 @@ namespace CoreLibrary.Metrics
 		private DateTime? _firstMessageUtc;
 		private DateTime? _lastMessageUtc;
 
+		// Resource time series. Sampled every SampleEvery messages - reading the process counters
+		// is a syscall, and doing it per message would add overhead to the latency being measured.
+		private const int SampleEvery = 25;
+		private readonly List<ResourceSample> _timeline = new();
+
 		private readonly ClockOffset? _clockOffset;
 
 		public RunMetrics(
@@ -155,7 +160,45 @@ namespace CoreLibrary.Metrics
 				{
 					_lastMessageUtc = obs.ReceivedUtc;
 				}
+
+				if (_messageCount % SampleEvery == 0)
+				{
+					_timeline.Add(SampleResources());
+				}
 			}
+		}
+
+		/// <summary>
+		/// Reads the live CPU / memory / power / network counters. Called under _gate.
+		/// </summary>
+		private ResourceSample SampleResources()
+		{
+			_process.Refresh();
+
+			var elapsed = _wall.Elapsed.TotalSeconds;
+			var cpu = (_process.TotalProcessorTime - _cpuAtStart).TotalSeconds;
+			var (nicSent, nicRecv) = ReadNicCounters();
+
+			var payloadBytes = _payloadBytesIn > 0 ? _payloadBytesIn : _payloadBytesOut;
+			var energy = _energy.EnergyJoules(TimeSpan.FromSeconds(cpu));
+
+			return new ResourceSample(
+				ElapsedSeconds: elapsed,
+				MessagesSoFar: _messageCount,
+				CpuSeconds: cpu,
+				CpuPercentOfOneCore: elapsed > 0 ? cpu / elapsed * 100.0 : 0,
+				WorkingSetMb: _process.WorkingSet64 / 1_048_576.0,
+				ManagedHeapMb: GC.GetTotalMemory(false) / 1_048_576.0,
+				AllocatedMb: (GC.GetTotalAllocatedBytes(false) - _allocatedAtStart) / 1_048_576.0,
+				Gen0Collections: GC.CollectionCount(0) - _gen0AtStart,
+				EnergyJoules: energy,
+				AverageWatts: energy.HasValue && elapsed > 0 ? energy.Value / elapsed : null,
+				NicBytesSent: nicSent - _nicSentAtStart,
+				NicBytesReceived: nicRecv - _nicRecvAtStart,
+				PayloadMb: payloadBytes / 1_048_576.0,
+				ThroughputMbps: elapsed > 0 ? payloadBytes * 8.0 / elapsed / 1_000_000.0 : 0,
+				LatencyMeanMs: _latenciesMs.Count > 0 ? _latenciesMs.Average() : 0,
+				Backlog: _lastBacklog);
 		}
 
 		/// <summary>A message arrived but could not be parsed - tracked so loss stays visible.</summary>
@@ -221,6 +264,15 @@ namespace CoreLibrary.Metrics
 				// that they ever existed. Loss is therefore a lower bound.
 				var expected = _highestSeqSeen > 0 ? _highestSeqSeen : _messageCount;
 				var unique = _seenSeq.Count;
+
+				// Final sample, so the curve reaches the end of the run rather than stopping at the
+				// last multiple of SampleEvery.
+				var timeline = new List<ResourceSample>(_timeline);
+
+				if (_messageCount > 0)
+				{
+					timeline.Add(SampleResources());
+				}
 				var avgWatts = energyJoules.HasValue && wallSeconds > 0
 					? energyJoules.Value / wallSeconds
 					: (double?)null;
@@ -235,6 +287,7 @@ namespace CoreLibrary.Metrics
 					Machine = Environment.MachineName,
 					ProcessorCount = Environment.ProcessorCount,
 					Completed = completed,
+					Timeline = timeline,
 
 					// This machine's clock error against the shared reference. The analyzer pairs
 					// the producer's with the consumer's and subtracts the difference out of the

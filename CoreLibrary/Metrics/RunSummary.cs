@@ -30,6 +30,12 @@ namespace CoreLibrary.Metrics
 
 		public string RunStatus => Completed ? "COMPLETE" : "PARTIAL (interrupted)";
 
+		/// <summary>
+		/// CPU / memory / power / network sampled periodically through the run, so the resource
+		/// cost can be plotted over time instead of only totalled at the end.
+		/// </summary>
+		public IReadOnlyList<ResourceSample> Timeline { get; init; } = Array.Empty<ResourceSample>();
+
 		// --- Clock ---
 		// The datagen and the fog run on DIFFERENT machines, so end-to-end latency carries the
 		// difference between their clocks. Each program measures its own offset against a clock

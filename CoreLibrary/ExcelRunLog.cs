@@ -136,9 +136,72 @@ namespace CoreLibrary
 
 				sheet.Cells[1, 1, row - 1, 3].AutoFitColumns();
 
+				WriteTimeline(summary);
+
 				_unflushed++;
 				FlushCore();
 			}
+		}
+
+		/// <summary>
+		/// CPU / memory / power / network sampled through the run, one row per sample.
+		///
+		/// The Summary sheet gives the totals; this gives the curve. A single total cannot show a
+		/// memory leak, a CPU ramp, or throughput collapsing partway through a run - all of which
+		/// change what the latency numbers mean.
+		/// </summary>
+		private void WriteTimeline(RunSummary summary)
+		{
+			if (summary.Timeline.Count == 0)
+			{
+				return;
+			}
+
+			var sheet = _package.Workbook.Worksheets["Timeline"]
+						?? _package.Workbook.Worksheets.Add("Timeline");
+
+			string[] headers =
+			{
+				"Elapsed (s)", "Messages", "CPU (s)", "CPU % (1 core)",
+				"Working set (MB)", "Managed heap (MB)", "Allocated (MB)", "GC gen0",
+				"Energy (J)", "Avg power (W)",
+				"NIC sent (B)", "NIC recv (B)", "Payload (MB)", "Throughput (Mbps)",
+				"Latency mean so far (ms)", "Backlog"
+			};
+
+			for (var i = 0; i < headers.Length; i++)
+			{
+				sheet.Cells[1, i + 1].Value = headers[i];
+			}
+
+			sheet.Cells[1, 1, 1, headers.Length].Style.Font.Bold = true;
+
+			var row = 2;
+
+			foreach (var s in summary.Timeline)
+			{
+				sheet.Cells[row, 1].Value = s.ElapsedSeconds;
+				sheet.Cells[row, 2].Value = s.MessagesSoFar;
+				sheet.Cells[row, 3].Value = s.CpuSeconds;
+				sheet.Cells[row, 4].Value = s.CpuPercentOfOneCore;
+				sheet.Cells[row, 5].Value = s.WorkingSetMb;
+				sheet.Cells[row, 6].Value = s.ManagedHeapMb;
+				sheet.Cells[row, 7].Value = s.AllocatedMb;
+				sheet.Cells[row, 8].Value = s.Gen0Collections;
+				sheet.Cells[row, 9].Value = s.EnergyJoules;
+				sheet.Cells[row, 10].Value = s.AverageWatts;
+				sheet.Cells[row, 11].Value = s.NicBytesSent;
+				sheet.Cells[row, 12].Value = s.NicBytesReceived;
+				sheet.Cells[row, 13].Value = s.PayloadMb;
+				sheet.Cells[row, 14].Value = s.ThroughputMbps;
+				sheet.Cells[row, 15].Value = s.LatencyMeanMs;
+				sheet.Cells[row, 16].Value = s.Backlog;
+
+				sheet.Cells[row, 1, row, headers.Length].Style.Numberformat.Format = "0.###";
+				row++;
+			}
+
+			sheet.Cells[1, 1, row - 1, headers.Length].AutoFitColumns();
 		}
 
 		public void Flush()
