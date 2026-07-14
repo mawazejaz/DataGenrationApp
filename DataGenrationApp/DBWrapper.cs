@@ -39,7 +39,12 @@ namespace DataGenrationApp
 			var connectivity = new ConnectivityTracker();
 			await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay);
 
-			var metrics = new RunMetrics("Sending", connectivity);
+			// The fog runs on a different machine, so this machine's clock error goes straight into
+			// every latency it stamps. Measure it against a clock both machines can see.
+			var clock = ClockProbe.MeasureAgainstSqlServer(AppConfig.SqlConnectionString);
+			ClockProbe.Report(clock);
+
+			var metrics = new RunMetrics("Sending", connectivity, clock);
 			using var runLog = new ExcelRunLog(FileName.SendingFileName());
 
 			var no = 1;

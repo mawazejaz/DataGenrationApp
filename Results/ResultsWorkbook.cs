@@ -12,6 +12,8 @@ namespace Results
 		/// <summary>Every metric emitted by RunSummary, in the order it should appear.</summary>
 		private static readonly string[] AllMetrics =
 		{
+			"Clock offset vs reference", "Clock uncertainty (+/-)", "Clock reference",
+
 			"Wall clock", "Drain time (first->last msg)", "Drain rate",
 			"Outage total", "Outage count", "Longest outage",
 
@@ -85,6 +87,8 @@ namespace Results
 				"Buf Recv (B/msg)", "Buf Diff (B/msg)",
 				"Queue Recv (B/msg)", "Queue Diff (B/msg)",
 				"Buf. Lat. (s)", "Queue Lat. (s)", "Gain (s)", "Gain (%)",
+				"Clock skew (s)", "Buf. Lat. CORR (s)", "Queue Lat. CORR (s)",
+				"Gain CORR (s)", "Gain CORR (%)",
 				"Thr. Buf (Mbps)", "Thr. Queue (Mbps)", "Significance"
 			};
 
@@ -126,19 +130,36 @@ namespace Results
 				Put(sheet, row, 10, c.QueuingLatencyS);
 				Put(sheet, row, 11, c.LatencyGainS);
 				Put(sheet, row, 12, c.LatencyGainPercent);
-				Put(sheet, row, 13, c.BufferingThroughputMbps);
-				Put(sheet, row, 14, c.QueuingThroughputMbps);
 
-				sheet.Cells[row, 15].Value = c.Separation;
+				Put(sheet, row, 13, c.ClockSkewS);
+				Put(sheet, row, 14, c.BufferingLatencyCorrectedS);
+				Put(sheet, row, 15, c.QueuingLatencyCorrectedS);
+				Put(sheet, row, 16, c.LatencyGainCorrectedS);
+				Put(sheet, row, 17, c.LatencyGainCorrectedPercent);
+
+				// Flag the case where the two machines' clocks were far enough apart to matter
+				// against the latency being measured. Quoting the uncorrected column then is
+				// quoting clock error as though it were transport delay.
+				if (c.SkewIsMaterial)
+				{
+					sheet.Cells[row, 13].Style.Font.Bold = true;
+					sheet.Cells[row, 13].Style.Font.Color.SetColor(System.Drawing.Color.Red);
+					sheet.Cells[row, 9, row, 12].Style.Font.Color.SetColor(System.Drawing.Color.Gray);
+				}
+
+				Put(sheet, row, 18, c.BufferingThroughputMbps);
+				Put(sheet, row, 19, c.QueuingThroughputMbps);
+
+				sheet.Cells[row, 20].Value = c.Separation;
 
 				if (c.Separation.StartsWith("OVERLAPPING", StringComparison.Ordinal))
 				{
-					sheet.Cells[row, 15].Style.Font.Color.SetColor(System.Drawing.Color.DarkOrange);
+					sheet.Cells[row, 20].Style.Font.Color.SetColor(System.Drawing.Color.DarkOrange);
 				}
 
 				sheet.Cells[row, 4, row, 8].Style.Numberformat.Format = "0.00";
-				sheet.Cells[row, 9, row, 12].Style.Numberformat.Format = "0.000";
-				sheet.Cells[row, 13, row, 14].Style.Numberformat.Format = "0.000";
+				sheet.Cells[row, 9, row, 17].Style.Numberformat.Format = "0.000";
+				sheet.Cells[row, 18, row, 19].Style.Numberformat.Format = "0.000";
 				row++;
 			}
 

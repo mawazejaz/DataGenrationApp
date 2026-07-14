@@ -13,6 +13,12 @@ const string SentBytesHeader = "x-sent-bytes";
 var connectivity = new ConnectivityTracker();
 await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay);
 
+// This program only talks to RabbitMQ, but it still reads the SQL server's clock - that clock is
+// the one reference the datagen machine and this fog machine both share, and without it the
+// cross-machine latency below cannot be corrected for skew.
+var clock = ClockProbe.MeasureAgainstSqlServer(AppConfig.SqlConnectionString);
+ClockProbe.Report(clock);
+
 var rabbit = AppConfig.RabbitMq;
 var factory = new ConnectionFactory
 {
@@ -31,7 +37,7 @@ channel.QueueDeclare(queue: rabbit.QueueName,
 					 autoDelete: false,
 					 arguments: null);
 
-var metrics = new RunMetrics("Queuing", connectivity);
+var metrics = new RunMetrics("Queuing", connectivity, clock);
 
 // Opened once and flushed periodically, instead of re-opening and re-saving the whole workbook
 // for every message - which made the logger's cost grow with batch size, the independent variable.

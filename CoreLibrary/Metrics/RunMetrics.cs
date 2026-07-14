@@ -60,12 +60,18 @@ namespace CoreLibrary.Metrics
 		private DateTime? _firstMessageUtc;
 		private DateTime? _lastMessageUtc;
 
-		public RunMetrics(string program, ConnectivityTracker? connectivity = null)
+		private readonly ClockOffset? _clockOffset;
+
+		public RunMetrics(
+			string program,
+			ConnectivityTracker? connectivity = null,
+			ClockOffset? clockOffset = null)
 		{
 			Program = program;
 			StartedUtc = DateTime.UtcNow;
 
 			_connectivity = connectivity;
+			_clockOffset = clockOffset;
 			_energy = new EnergyReader(AppConfig.CpuTdpWatts);
 
 			_process.Refresh();
@@ -223,6 +229,13 @@ namespace CoreLibrary.Metrics
 					RunLabel = AppConfig.RunLabel,
 					Machine = Environment.MachineName,
 					ProcessorCount = Environment.ProcessorCount,
+
+					// This machine's clock error against the shared reference. The analyzer pairs
+					// the producer's with the consumer's and subtracts the difference out of the
+					// measured latency. NaN means unknown - and unknown is NOT zero.
+					ClockOffsetMs = _clockOffset?.OffsetMs ?? double.NaN,
+					ClockUncertaintyMs = _clockOffset?.UncertaintyMs ?? double.NaN,
+					ClockReference = _clockOffset?.Reference ?? "UNKNOWN - not measured",
 
 					StartedUtc = StartedUtc,
 					EndedUtc = DateTime.UtcNow,

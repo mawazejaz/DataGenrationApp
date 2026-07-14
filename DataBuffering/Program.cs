@@ -14,7 +14,13 @@ var dataService = serviceProvider.GetRequiredService<IDataService>();
 // Outage duration is accumulated across the whole run and reported, rather than measured and
 // thrown away as it was before. In the off-net arm it dominates the latency.
 var connectivity = new ConnectivityTracker();
-var metrics = new RunMetrics("Buffering", connectivity);
+
+// The datagen runs on a different machine, so its clock and this one's disagree by some unknown
+// amount that lands in every latency. Measure this machine's error against a clock both can see.
+var clock = ClockProbe.MeasureAgainstSqlServer(AppConfig.SqlConnectionString);
+ClockProbe.Report(clock);
+
+var metrics = new RunMetrics("Buffering", connectivity, clock);
 
 using var runLog = new ExcelRunLog(FileName.BufferingFileName());
 

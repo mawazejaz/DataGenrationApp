@@ -22,6 +22,20 @@ namespace CoreLibrary.Metrics
 		public string Machine { get; init; } = "";
 		public int ProcessorCount { get; init; }
 
+		// --- Clock ---
+		// The datagen and the fog run on DIFFERENT machines, so end-to-end latency carries the
+		// difference between their clocks. Each program measures its own offset against a clock
+		// both can see (the SQL server) and records it here; the Results analyzer subtracts the
+		// difference back out. NaN means the offset is unknown - which is not the same as zero.
+
+		/// <summary>local UTC minus reference UTC. Positive = this machine's clock runs ahead.</summary>
+		public double ClockOffsetMs { get; init; } = double.NaN;
+
+		/// <summary>Half the best round-trip: the residual error we cannot resolve.</summary>
+		public double ClockUncertaintyMs { get; init; } = double.NaN;
+
+		public string ClockReference { get; init; } = "";
+
 		// --- Wall clock / recovery ---
 		public DateTime StartedUtc { get; init; }
 		public DateTime EndedUtc { get; init; }
@@ -181,6 +195,11 @@ namespace CoreLibrary.Metrics
 			yield return ("Logical processors", ProcessorCount, "cores");
 			yield return ("Started (UTC)", StartedUtc.ToString("O"), "");
 			yield return ("Ended (UTC)", EndedUtc.ToString("O"), "");
+
+			yield return ("-- CLOCK --", null, "");
+			yield return ("Clock offset vs reference", ClockOffsetMs, "ms");
+			yield return ("Clock uncertainty (+/-)", ClockUncertaintyMs, "ms");
+			yield return ("Clock reference", ClockReference, "");
 
 			yield return ("-- TIME / RECOVERY --", null, "");
 			yield return ("Wall clock", WallClockSeconds, "s");

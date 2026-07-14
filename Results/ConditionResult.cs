@@ -28,8 +28,112 @@ namespace Results
 		};
 
 		// --- Latency (seconds, to match the paper's tables) ---
+
+		/// <summary>As measured, uncorrected. Carries the datagen-vs-fog clock error.</summary>
 		public double BufferingLatencyS => Buffering?.Seconds("Latency mean") ?? double.NaN;
 		public double QueuingLatencyS => Queuing?.Seconds("Latency mean") ?? double.NaN;
+
+		/// <summary>
+		/// Clock-corrected latency.
+		///
+		/// The datagen and the fog are different machines. Latency is measured as
+		/// (fog clock at arrival) - (datagen clock at send), so the difference between the two
+		/// machines' clock errors is added to every measurement:
+		///
+		///     measured = true + (offset_fog - offset_datagen)
+		///
+		/// Both offsets were measured against the same reference (the SQL server), so subtracting
+		/// their difference recovers the true latency. Returns NaN when either offset is missing -
+		/// an unmeasured offset is unknown, not zero, and pretending otherwise is what produced
+		/// the original numbers.
+		/// </summary>
+		public double BufferingLatencyCorrectedS => Correct(Buffering);
+		public double QueuingLatencyCorrectedS => Correct(Queuing);
+
+		private double Correct(RunRecord? consumer)
+		{
+			if (consumer is null || Sending is null)
+			{
+				return double.NaN;
+			}
+
+			var measuredMs = consumer.Number("Latency mean");
+			var fogOffset = consumer.Number("Clock offset vs reference");
+			var datagenOffset = Sending.Number("Clock offset vs reference");
+
+			if (double.IsNaN(measuredMs) || double.IsNaN(fogOffset) || double.IsNaN(datagenOffset))
+			{
+				return double.NaN;
+			}
+
+			return (measuredMs - (fogOffset - datagenOffset)) / 1000.0;
+		}
+
+		/// <summary>
+		/// How much clock skew was distorting the measurement, in seconds. This is the correction
+		/// itself: offset_fog - offset_datagen.
+		/// </summary>
+		public double ClockSkewS
+		{
+			get
+			{
+				if (Sending is null)
+				{
+					return double.NaN;
+				}
+
+				var consumer = Buffering ?? Queuing;
+
+				if (consumer is null)
+				{
+					return double.NaN;
+				}
+
+				var fogOffset = consumer.Number("Clock offset vs reference");
+				var datagenOffset = Sending.Number("Clock offset vs reference");
+
+				return (fogOffset - datagenOffset) / 1000.0;
+			}
+		}
+
+		/// <summary>
+		/// True when the clock error is big enough to matter against the latency being measured.
+		/// A 1 s skew is noise against a 500 s off-net latency and is the whole signal against a
+		/// 0.5 s on-net one - so the test is relative, not absolute.
+		/// </summary>
+		public bool SkewIsMaterial
+		{
+			get
+			{
+				var skew = Math.Abs(ClockSkewS);
+
+				if (double.IsNaN(skew))
+				{
+					return false;
+				}
+
+				// A NEGATIVE measured latency means a message appeared to arrive before it was
+				// sent. That is impossible, and it is the one unambiguous signature of clock skew.
+				// It is definitively material - and it is exactly the case the old abs() erased,
+				// by flipping the sign and reporting the clock error as though it were delay.
+				if (BufferingLatencyS < 0 || QueuingLatencyS < 0)
+				{
+					return true;
+				}
+
+				// Otherwise judge the skew against the size of what is being measured: 1 s of skew
+				// is noise against a 500 s off-net latency and is the entire signal against a
+				// 0.5 s on-net one.
+				var reference = Math.Min(BufferingLatencyCorrectedS, QueuingLatencyCorrectedS);
+
+				if (double.IsNaN(reference) || reference <= 0)
+				{
+					reference = Math.Min(BufferingLatencyS, QueuingLatencyS);
+				}
+
+				return reference > 0 && skew > reference * 0.05;   // >5% of the measurement
+			}
+		}
 
 		/// <summary>
 		/// Latency gain, L_b - L_q. Paper Eq. (1).
@@ -44,6 +148,22 @@ namespace Results
 
 		public double LatencyGainPercent =>
 			BufferingLatencyS > 0 ? (BufferingLatencyS - QueuingLatencyS) / BufferingLatencyS * 100.0 : double.NaN;
+
+		/// <summary>
+		/// Gain computed from clock-corrected latencies.
+		///
+		/// Note the asymmetry between the two gain figures. If buffering and queuing ran on the
+		/// SAME fog machine, the clock error is a constant added to both, so it cancels out of the
+		/// gain in SECONDS - but not out of the gain in PERCENT, because it inflates the L_b in the
+		/// denominator. So the percentage is the more skew-sensitive of the two, and it is the one
+		/// the paper quotes.
+		/// </summary>
+		public double LatencyGainCorrectedS => BufferingLatencyCorrectedS - QueuingLatencyCorrectedS;
+
+		public double LatencyGainCorrectedPercent =>
+			BufferingLatencyCorrectedS > 0
+				? (BufferingLatencyCorrectedS - QueuingLatencyCorrectedS) / BufferingLatencyCorrectedS * 100.0
+				: double.NaN;
 
 		// --- Data size (all PER MESSAGE, so they sit consistently beside each other) ---
 

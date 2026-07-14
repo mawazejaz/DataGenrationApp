@@ -55,8 +55,9 @@ var output = Path.Combine(folder, $"Results_{DateTime.Now:dd-MM-yyyy_HH-mm-ss}.x
 ResultsWorkbook.Write(output, conditions, records, skipped);
 
 Console.WriteLine();
-Console.WriteLine("=== Table 1 ===");
-Console.WriteLine($"{"DB",-6} {"Net",-7} {"Batch",6} {"Buf (s)",10} {"Queue (s)",10} {"Gain (s)",10} {"Gain (%)",9}  Significance");
+Console.WriteLine("=== Table 1 (measured | clock-corrected) ===");
+Console.WriteLine($"{"DB",-6} {"Net",-7} {"Batch",6} {"Buf (s)",9} {"Queue (s)",9} {"Gain (%)",9} | " +
+				  $"{"Skew (s)",9} {"Buf* (s)",9} {"Queue* (s)",10} {"Gain* (%)",9}  Significance");
 
 foreach (var c in conditions)
 {
@@ -66,9 +67,49 @@ foreach (var c in conditions)
 		continue;
 	}
 
+	var skewFlag = c.SkewIsMaterial ? " <-- SKEW MATERIAL" : "";
+
 	Console.WriteLine(
-		$"{c.Db,-6} {c.NetMode,-7} {c.BatchSize,6} {c.BufferingLatencyS,10:F3} {c.QueuingLatencyS,10:F3} " +
-		$"{c.LatencyGainS,10:F3} {c.LatencyGainPercent,9:F2}  {c.Separation}");
+		$"{c.Db,-6} {c.NetMode,-7} {c.BatchSize,6} {c.BufferingLatencyS,9:F3} {c.QueuingLatencyS,9:F3} " +
+		$"{c.LatencyGainPercent,9:F2} | {c.ClockSkewS,9:F3} {c.BufferingLatencyCorrectedS,9:F3} " +
+		$"{c.QueuingLatencyCorrectedS,10:F3} {c.LatencyGainCorrectedPercent,9:F2}  {c.Separation}{skewFlag}");
+}
+
+// The datagen and the fog are different machines. Say plainly when their clocks were far enough
+// apart that the uncorrected numbers are partly clock error rather than transport delay.
+var negative = conditions
+	.Where(c => !c.IsIncomplete && (c.BufferingLatencyS < 0 || c.QueuingLatencyS < 0))
+	.ToList();
+
+if (negative.Count > 0)
+{
+	Console.WriteLine();
+	Console.WriteLine($"IMPOSSIBLE MEASUREMENT in {negative.Count} condition(s): latency came out NEGATIVE,");
+	Console.WriteLine("  i.e. messages appear to arrive before they were sent. This cannot happen, and");
+	Console.WriteLine("  it is the unambiguous signature of the two machines' clocks disagreeing.");
+	Console.WriteLine("  The corrected columns recover the real values. (The original code took the");
+	Console.WriteLine("  ABSOLUTE VALUE here, which turned exactly this clock error into plausible");
+	Console.WriteLine("  positive 'latency' and reported it as data.)");
+}
+
+var material = conditions.Where(c => c.SkewIsMaterial).ToList();
+
+if (material.Count > 0)
+{
+	Console.WriteLine();
+	Console.WriteLine($"WARNING: clock skew is material in {material.Count} condition(s).");
+	Console.WriteLine("  The datagen and fog clocks disagreed by enough to distort the measurement.");
+	Console.WriteLine("  Quote the CORRECTED (*) columns; the uncorrected ones contain clock error.");
+}
+
+var unmeasured = conditions.Count(c => double.IsNaN(c.ClockSkewS));
+
+if (unmeasured > 0)
+{
+	Console.WriteLine();
+	Console.WriteLine($"NOTE: {unmeasured} condition(s) have no clock offset recorded, so no");
+	Console.WriteLine("  correction is possible. Runs from before the clock probe existed cannot");
+	Console.WriteLine("  be corrected retrospectively - the offset was never captured.");
 }
 
 Console.WriteLine();
