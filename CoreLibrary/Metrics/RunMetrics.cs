@@ -184,7 +184,12 @@ namespace CoreLibrary.Metrics
 			}
 		}
 
-		public RunSummary Snapshot()
+		/// <param name="completed">
+		/// False when the run was interrupted. Recorded in the summary so a truncated run can
+		/// never be mistaken for a finished one - a 300-message partial and a 4096-message
+		/// complete run otherwise look identical once they are a row in a table.
+		/// </param>
+		public RunSummary Snapshot(bool completed = true)
 		{
 			lock (_gate)
 			{
@@ -229,6 +234,7 @@ namespace CoreLibrary.Metrics
 					RunLabel = AppConfig.RunLabel,
 					Machine = Environment.MachineName,
 					ProcessorCount = Environment.ProcessorCount,
+					Completed = completed,
 
 					// This machine's clock error against the shared reference. The analyzer pairs
 					// the producer's with the consumer's and subtracts the difference out of the

@@ -22,6 +22,14 @@ namespace CoreLibrary.Metrics
 		public string Machine { get; init; } = "";
 		public int ProcessorCount { get; init; }
 
+		/// <summary>
+		/// False when the run was interrupted before finishing. A partial run is still worth
+		/// keeping, but it must never be silently compared against a complete one.
+		/// </summary>
+		public bool Completed { get; init; } = true;
+
+		public string RunStatus => Completed ? "COMPLETE" : "PARTIAL (interrupted)";
+
 		// --- Clock ---
 		// The datagen and the fog run on DIFFERENT machines, so end-to-end latency carries the
 		// difference between their clocks. Each program measures its own offset against a clock
@@ -186,6 +194,7 @@ namespace CoreLibrary.Metrics
 		public IEnumerable<(string Metric, object? Value, string Unit)> ToRows()
 		{
 			yield return ("-- CONDITION --", null, "");
+			yield return ("Run status", RunStatus, "");
 			yield return ("Program", Program, "");
 			yield return ("Database", Db, "Cloud|Edge");
 			yield return ("Network mode", NetMode, "OnNet|OffNet");

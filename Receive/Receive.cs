@@ -37,13 +37,14 @@ channel.QueueDeclare(queue: rabbit.QueueName,
 					 autoDelete: false,
 					 arguments: null);
 
-var metrics = new RunMetrics("Queuing", connectivity, clock);
+// The session creates the run log immediately and guarantees the summary is written on Ctrl+C as
+// well as on normal exit. Previously the file only appeared at the first 200-message flush, so a
+// consumer stopped before that left NO FILE AT ALL - which is exactly what happened on the last run.
+using var session = RunSession.Start("Queuing", FileName.QueuingFileName(), connectivity, clock);
 
-// Opened once and flushed periodically, instead of re-opening and re-saving the whole workbook
-// for every message - which made the logger's cost grow with batch size, the independent variable.
-using var runLog = new ExcelRunLog(FileName.QueuingFileName());
+var metrics = session.Metrics;
+var runLog = session.Log;
 
-Console.WriteLine($"[Queuing] {AppConfig.Db} / {AppConfig.NetMode} / batch {AppConfig.BatchSize}");
 Console.WriteLine("################################################################");
 Console.WriteLine("Count -- Number  --   User   --  Sent  --  Recv  --  Latency (ms)");
 
@@ -100,12 +101,10 @@ channel.BasicConsume(queue: rabbit.QueueName,
 					 autoAck: true,
 					 consumer: consumer);
 
-Console.WriteLine(" Press [enter] to finish the run and write the summary.");
+Console.WriteLine(" Press [enter] to finish the run and write the summary (or Ctrl+C - both work now).");
 Console.ReadLine();
 
-var summary = metrics.Snapshot();
-runLog.WriteSummary(summary);
-MetricsConsole.Print(summary);
+session.Finish(completed: true);
 
 static int? ReadSentBytesHeader(BasicDeliverEventArgs ea)
 {

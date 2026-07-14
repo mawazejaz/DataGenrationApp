@@ -44,8 +44,14 @@ namespace DataGenrationApp
 			var clock = ClockProbe.MeasureAgainstSqlServer(AppConfig.SqlConnectionString);
 			ClockProbe.Report(clock);
 
-			var metrics = new RunMetrics("Sending", connectivity, clock);
-			using var runLog = new ExcelRunLog(FileName.SendingFileName());
+			// Each message costs a round trip to Azure, so a 4096-message run takes many minutes.
+			// The session makes it interruptible: Ctrl+C writes the summary for whatever was sent
+			// so far and marks the run PARTIAL, instead of throwing the whole run away.
+			using var session = RunSession.Start(
+				"Sending", FileName.SendingFileName(), connectivity, clock);
+
+			var metrics = session.Metrics;
+			var runLog = session.Log;
 
 			var no = 1;
 
@@ -57,6 +63,12 @@ namespace DataGenrationApp
 
 			foreach (var user in users)
 			{
+				if (session.Token.IsCancellationRequested)
+				{
+					Console.WriteLine($"Stopped after {seq} of {users.Count} message(s).");
+					break;
+				}
+
 				user.Number = GenerateRandomAlphanumericString();
 
 				// Monotonic sequence, so the fog node can detect loss, duplicates and reordering.
@@ -118,11 +130,9 @@ namespace DataGenrationApp
 				Console.WriteLine("-----------------------------------------------------------------");
 			}
 
-			var summary = metrics.Snapshot();
-			runLog.WriteSummary(summary);
-			MetricsConsole.Print(summary);
+			session.Finish(completed: !session.Token.IsCancellationRequested);
 
-			return users.Count;
+			return seq;
 		}
 
 		/// <summary>

@@ -20,32 +20,23 @@ var connectivity = new ConnectivityTracker();
 var clock = ClockProbe.MeasureAgainstSqlServer(AppConfig.SqlConnectionString);
 ClockProbe.Report(clock);
 
-var metrics = new RunMetrics("Buffering", connectivity, clock);
+// The session owns the run log and the shutdown hooks: the file exists immediately, and the
+// summary is written on Ctrl+C, on process exit, or on normal completion - whichever comes first.
+using var session = RunSession.Start("Buffering", FileName.BufferingFileName(), connectivity, clock);
 
-using var runLog = new ExcelRunLog(FileName.BufferingFileName());
-
-Console.WriteLine($"[Buffering] {AppConfig.Db} / {AppConfig.NetMode} / batch {AppConfig.BatchSize}");
 Console.WriteLine("################################################################");
 Console.WriteLine("Count -- Number  --   User   --  Sent  --  Recv  --  Latency (ms)");
-
-// Ctrl+C should flush the workbook and write the summary, not kill the run mid-write.
-using var shutdown = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) =>
-{
-	e.Cancel = true;
-	Console.WriteLine("Shutting down, writing summary...");
-	shutdown.Cancel();
-};
+Console.WriteLine(" Press Ctrl+C to finish the run and write the summary.");
 
 var no = 1;
 
 try
 {
-	while (!shutdown.IsCancellationRequested)
+	while (!session.Token.IsCancellationRequested)
 	{
-		await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay, shutdown.Token);
+		await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay, session.Token);
 
-		var processed = await dataService.ReadBatchAsync(runLog, metrics, no);
+		var processed = await dataService.ReadBatchAsync(session.Log, session.Metrics, no);
 
 		// The old code did `no = await ReadData(...)` and ReadData returned 0 on an empty queue,
 		// which silently reset the running count back to zero every time the queue drained.
@@ -55,15 +46,11 @@ try
 		{
 			// Nothing to do. The old loop had its delay commented out and spun the CPU flat out,
 			// re-querying SQL as fast as it could.
-			await Task.Delay(AppConfig.EmptyQueuePollDelay, shutdown.Token);
+			await Task.Delay(AppConfig.EmptyQueuePollDelay, session.Token);
 		}
 	}
 }
 catch (OperationCanceledException)
 {
-	// Ctrl+C - fall through and write the summary.
+	// Ctrl+C. The session has already written the summary.
 }
-
-var summary = metrics.Snapshot();
-runLog.WriteSummary(summary);
-MetricsConsole.Print(summary);

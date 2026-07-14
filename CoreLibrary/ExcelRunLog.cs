@@ -20,7 +20,10 @@ namespace CoreLibrary
 	/// </summary>
 	public sealed class ExcelRunLog : IDisposable
 	{
-		private const int FlushEvery = 200;
+		// A run of 4096 messages against Azure takes many minutes, and interrupting one is normal.
+		// Flush often enough that an interrupted run still leaves usable data behind: at 25 rows,
+		// the worst case is 24 lost observations rather than 199.
+		private const int FlushEvery = 25;
 
 		private readonly object _gate = new();
 		private readonly ExcelPackage _package;
@@ -34,6 +37,8 @@ namespace CoreLibrary
 		{
 			ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
 
+			FilePath = filePath;
+
 			_package = new ExcelPackage(new FileInfo(filePath));
 			_messages = _package.Workbook.Worksheets["Sheet1"] ?? _package.Workbook.Worksheets.Add("Sheet1");
 			_nextRow = (_messages.Dimension?.Rows ?? 0) + 1;
@@ -43,7 +48,15 @@ namespace CoreLibrary
 				WriteHeader();
 				_nextRow = 2;
 			}
+
+			// Write the file NOW, before a single message arrives. Previously the workbook only
+			// reached disk on the first flush, so a run that was interrupted early - or one that
+			// received nothing at all - produced no file whatsoever, and looked indistinguishable
+			// from never having been started.
+			_package.Save();
 		}
+
+		public string FilePath { get; }
 
 		private void WriteHeader()
 		{
