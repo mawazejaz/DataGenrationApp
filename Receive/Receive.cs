@@ -1,126 +1,105 @@
-﻿using System.Text;
+using System.Net.NetworkInformation;
+using System.Text;
+using CoreLibrary;
+using CoreLibrary.Models;
+using Newtonsoft.Json;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
-using Receive;
-using System.Net.NetworkInformation;
-using System.Diagnostics;
-using OfficeOpenXml;
-using CoreLibrary;
 
+await WaitForInternetAsync();
 
-
-#region Internet Disconnectivity 
-
-TimeSpan totalDisconnectTime = TimeSpan.Zero;
-Stopwatch disconnectStopwatch = new Stopwatch();
-string filePath =  FileName.QueuingFileName();
-Console.WriteLine("Checking internet connection...");
-
-while (!IsInternetAvailable())
+var rabbit = AppConfig.RabbitMq;
+var factory = new ConnectionFactory
 {
-	if (!disconnectStopwatch.IsRunning)
-	{
-		disconnectStopwatch.Start();
-	}
-	totalDisconnectTime = disconnectStopwatch.Elapsed;
-	Console.WriteLine($"Internet connection is down for: {totalDisconnectTime}");
-	Console.WriteLine("No internet connection. Retrying in 5 seconds...");
-	System.Threading.Thread.Sleep(5000); // Wait for 5 seconds before checking again
-}
+	HostName = rabbit.HostName,
+	Port = rabbit.Port,
+	UserName = rabbit.UserName,
+	Password = rabbit.Password
+};
 
-if (disconnectStopwatch.IsRunning)
-{
-	disconnectStopwatch.Stop();
-	totalDisconnectTime = disconnectStopwatch.Elapsed;
-	Console.WriteLine($"Internet connection was down for: {totalDisconnectTime}");
-}
-
-Console.WriteLine("Internet connection available. Connecting to RabbitMQ...");
-
-
-#endregion
-
-////20.70.74.83
-//var factory = new ConnectionFactory { HostName = "localhost" };
-var factory = new ConnectionFactory { HostName = "20.70.74.83" };
 using var connection = factory.CreateConnection();
 using var channel = connection.CreateModel();
 
-channel.QueueDeclare(queue: "hello",
+channel.QueueDeclare(queue: rabbit.QueueName,
 					 durable: false,
 					 exclusive: false,
 					 autoDelete: false,
 					 arguments: null);
 
-//Console.WriteLine(" [*] Waiting for messages.");
+// Opened once and flushed periodically, instead of re-opening and re-saving the whole
+// workbook for every message.
+using var runLog = new ExcelRunLog(FileName.QueuingFileName());
+
 Console.WriteLine("################################################################");
-Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
-int no = 1;
+Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time (UTC) ---  Latency (ms)");
+
+var no = 1;
 var consumer = new EventingBasicConsumer(channel);
-consumer.Received += (model, ea) =>
+
+consumer.Received += (_, ea) =>
 {
-	var body = ea.Body.ToArray();
-	var message = Encoding.UTF8.GetString(body);
-
-	var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(message);
-	var size = Encoding.UTF8.GetByteCount(message);
-	var timeNow = DateTime.Now;
-	var diff = (timeNow - data.Sendtime).Ticks*100;
-	if (diff < 0) diff *= -1;
-
-	Console.WriteLine($"{no++}   -- {data.Number}--              {data.Email}                  --  {size}   --- {data.Sendtime.TimeOfDay} --- {timeNow} ---  {diff}");
-	Console.WriteLine("Count -- Number  --   User                    --  Size   ---  Send Time ---  Receive Time  ---  Diff");
-	Console.WriteLine("-----------------------------------------------------------------");
-
-	// Create or load the Excel file
-	
-	FileInfo fileInfo = new FileInfo(filePath); // Set the license context for EPPlus
-	ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-	using (ExcelPackage package = new ExcelPackage(fileInfo))
+	try
 	{
-		ExcelWorksheet worksheet = package.Workbook.Worksheets["Sheet1"] ?? package.Workbook.Worksheets.Add("Sheet1");
+		var message = Encoding.UTF8.GetString(ea.Body.ToArray());
+		var data = JsonConvert.DeserializeObject<Result>(message);
 
-		// Find the next empty row
-		int row = worksheet.Dimension?.Rows + 1 ?? 1;
-
-		// Add headers if this is the first row
-		if (row == 1)
+		if (data is null)
 		{
-			worksheet.Cells[row, 1].Value = "No";
-			worksheet.Cells[row, 2].Value = "Email";
-			worksheet.Cells[row, 3].Value = "Size (Bytes)";
-			worksheet.Cells[row, 4].Value = "Difference (TimeSpan)";
-			row++;
+			Console.Error.WriteLine("Skipping message that did not deserialize to a Result.");
+			return;
 		}
 
-		// Insert the data
-		worksheet.Cells[row, 1].Value = data.Number; // Assuming 1 as no, you can increment this as needed
-		worksheet.Cells[row, 2].Value = data.Email;
-		worksheet.Cells[row, 3].Value = size;
-		worksheet.Cells[row, 4].Value = diff;
+		var size = Encoding.UTF8.GetByteCount(message);
 
-		// Save the package
-		package.Save();
+		// Both ends stamp UTC, so this is a real elapsed time. The old code compared two
+		// DateTime.Now values from potentially different machines, then took the absolute
+		// value - which silently turned clock skew into plausible-looking latency.
+		// A negative value here means the clocks disagree; that is worth seeing, not hiding.
+		var latencyMs = (DateTime.UtcNow - data.Sendtime).TotalMilliseconds;
+
+		Console.WriteLine($"{no++}   -- {data.Number} --   {data.Email}   --  {size}   --- {data.Sendtime:HH:mm:ss.fff} ---  {latencyMs:F1}");
+
+		runLog.Append(data.Number, data.Email, size, latencyMs);
 	}
-
-
+	catch (Exception ex)
+	{
+		Console.Error.WriteLine($"Failed to handle message: {ex.Message}");
+	}
 };
-channel.BasicConsume(queue: "hello",
+
+channel.BasicConsume(queue: rabbit.QueueName,
 					 autoAck: true,
 					 consumer: consumer);
 
 Console.WriteLine(" Press [enter] to exit.");
 Console.ReadLine();
 
+// runLog is flushed and saved by its using-block on the way out.
+
+static async Task WaitForInternetAsync()
+{
+	if (IsInternetAvailable())
+	{
+		return;
+	}
+
+	var downSince = System.Diagnostics.Stopwatch.StartNew();
+
+	while (!IsInternetAvailable())
+	{
+		Console.WriteLine($"No internet connection (down for {downSince.Elapsed}). Retrying...");
+		await Task.Delay(AppConfig.OfflineRetryDelay);
+	}
+
+	Console.WriteLine($"Internet connection restored after {downSince.Elapsed}.");
+}
+
 static bool IsInternetAvailable()
 {
 	try
 	{
-		using (var ping = new Ping())
-		{
-			var reply = ping.Send("8.8.8.8", 3000); // Google's public DNS server
-			return reply.Status == IPStatus.Success;
-		}
+		using var ping = new Ping();
+		return ping.Send("8.8.8.8", 3000).Status == IPStatus.Success;
 	}
 	catch
 	{

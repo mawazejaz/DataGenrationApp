@@ -1,102 +1,51 @@
-﻿using Dapper;
-using Microsoft.Data.SqlClient;
-using System;
-using System.Collections.Generic;
-using System.Data;
-using System.Data.Common;
-using System.Linq;
-using System.Threading.Tasks;
-using static System.Runtime.InteropServices.JavaScript.JSType;
+using CoreLibrary;
+using CoreLibrary.Models;
+using Dapper;
 
 namespace DataAccessLayer
 {
-    public interface IDataService
-    {
-        Task<bool> InsertDataAsync(DataQueuing data);
-        Task<List<DataQueuing>> ReadDataAsync();
-    }
+	public interface IDataService
+	{
+		Task<bool> InsertDataAsync(DataQueuing data);
+	}
 
-    public class DataService : IDataService
-    {
-        private readonly IDbConnectionFactory _dbConnectionFactory;
+	public class DataService : IDataService
+	{
+		private const string InsertQuery = @"
+			INSERT INTO DataQueuing (Number, Info, ISRead, Size, SourceTime)
+			VALUES (@Number, @Info, @ISRead, @Size, @SourceTime);";
 
-        public DataService(IDbConnectionFactory dbConnectionFactory)
-        {
-            _dbConnectionFactory = dbConnectionFactory;
-        }
+		private readonly IDbConnectionFactory _dbConnectionFactory;
+
+		public DataService(IDbConnectionFactory dbConnectionFactory)
+		{
+			_dbConnectionFactory = dbConnectionFactory;
+		}
 
 		public async Task<bool> InsertDataAsync(DataQueuing data)
 		{
-			using (var connection = _dbConnectionFactory.CreateConnection())
+			// SqlConnection is disposed by the using block, which closes it - the old explicit
+			// Close()/finally dance was redundant.
+			using var connection = _dbConnectionFactory.CreateConnection();
+
+			try
 			{
-				try
+				var rows = await connection.ExecuteAsync(InsertQuery, new
 				{
-					connection.Open();
-					string insertQuery = "INSERT INTO DataQueuing (Number,Info, ISRead, Size, SourceTime) VALUES (@Number,@Info, @IsRead, @Size, @SourceTime);";
-					var count = await connection.ExecuteAsync(insertQuery, new { Number = data.Number, Info = data.Info, IsRead = "False", Size = data.Size, SourceTime = DateTime.UtcNow });
-					await connection.CloseAsync();
-					return count > 0;
-				}
-				catch (DbException dbEx)
-				{
-					// Log or handle the database-specific exception
-					Console.WriteLine($"A database error occurred: {dbEx.Message}");
-					return false; // Ignore the exception and return false
-				}
-				catch (Exception ex)
-				{
-					// Log or handle the non-database-specific exception
-					Console.WriteLine($"An error occurred: {ex.Message}");
-					throw; // Re-throw the exception to the caller
-				}
-				finally
-				{
-					if (connection.State != ConnectionState.Closed)
-					{
-						connection.Close();
-					}
-				}
+					data.Number,
+					data.Info,
+					ISRead = "False",
+					data.Size,
+					SourceTime = DateTime.UtcNow
+				});
+
+				return rows > 0;
+			}
+			catch (Exception ex)
+			{
+				Console.Error.WriteLine($"Failed to insert row {data.Number}: {ex.Message}");
+				return false;
 			}
 		}
-
-
-		public async Task<List<DataQueuing>> ReadDataAsync()
-        {
-            using (var connection = _dbConnectionFactory.CreateConnection())
-            {
-                try
-                {
-                    connection.Open();
-
-                    string selectQuery = "SELECT ID, Info, ISRead FROM DataQueuing;";
-
-                    var list = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
-
-                    return list;
-                }
-                catch (Exception ex)
-                {
-                    // Log or handle the exception
-                    Console.WriteLine($"An error occurred: {ex.Message}");
-                    throw; // Re-throw the exception to the caller
-                }
-                finally
-                {
-                    if (connection.State != ConnectionState.Closed)
-                    {
-                        connection.Close();
-                    }
-                }
-            }
-        }
-    }
-
-    public class DataQueuing
-    {
-        public int ID { get; set; }
-        public string Info { get; set; }
-        public string ISRead { get; set; }
-        public int Size { get; set; }
-        public string Number { get; set; }
-    }
+	}
 }

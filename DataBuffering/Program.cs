@@ -1,75 +1,90 @@
-﻿using Microsoft.Extensions.DependencyInjection;
-using DataAccessLayer;
 using System.Net.NetworkInformation;
-using System.Diagnostics; // Assuming this namespace contains your DataService implementation
 using CoreLibrary;
+using DataAccessLayer;
+using Microsoft.Extensions.DependencyInjection;
 
-//string connectionString = "Server=.;Database=ReserchData;Trusted_Connection=True;Encrypt=False;";
-string connectionString = "Server=tcp:ezm-ultra.database.windows.net,1433;Initial Catalog=ezmdb_MigCopy;Persist Security Info=False;User ID=ezm-ultra-admin;Password=pa$$w0rd_123;MultipleActiveResultSets=False;Encrypt=True;TrustServerCertificate=False;Connection Timeout=30;";
-int no = 1;
-
-
-// Create the service provider
-var serviceProvider = new ServiceCollection()
-	.AddSingleton<IDataService, DataService>() // Register IDataService and its implementation DataService
-	.AddSingleton<IDbConnectionFactory>(new DbConnectionFactory(connectionString))  // Register DbConnectionFactory directly
+// Connection string comes from appsettings.Local.json / environment variables - see AppConfig.
+await using var serviceProvider = new ServiceCollection()
+	.AddSingleton<IDataService, DataService>()
+	.AddSingleton<IDbConnectionFactory>(_ => new DbConnectionFactory(AppConfig.SqlConnectionString))
 	.BuildServiceProvider();
 
-// Retrieve the DataService from the service provider
 var dataService = serviceProvider.GetRequiredService<IDataService>();
-string filePath = FileName.BufferingFileName();
 
-//Console.WriteLine(" [*] Waiting for messages.");
+using var runLog = new ExcelRunLog(FileName.BufferingFileName());
+
 Console.WriteLine("################################################################");
-Console.WriteLine("Count   --  Number----             User                  --  Size   ----  Diff");
-while (true)
+Console.WriteLine("Count   --  Number----             User                  --  Size   ----  Latency (ms)");
+
+// Ctrl+C should flush the workbook rather than kill the run mid-write.
+using var shutdown = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
 {
+	e.Cancel = true;
+	Console.WriteLine("Shutting down, flushing run log...");
+	shutdown.Cancel();
+};
 
-	#region Internet Disconnectivity 
+var no = 1;
 
-	TimeSpan totalDisconnectTime = TimeSpan.Zero;
-	Stopwatch disconnectStopwatch = new Stopwatch();
-	
-	//Console.WriteLine("Checking internet connection...");
-
-	while (!IsInternetAvailable())
+try
+{
+	while (!shutdown.IsCancellationRequested)
 	{
-		if (!disconnectStopwatch.IsRunning)
+		await WaitForInternetAsync(shutdown.Token);
+
+		var processed = await dataService.ReadBatchAsync(runLog, no);
+
+		// The old code did `no = await ReadData(...)` and ReadData returned 0 on an empty queue,
+		// which silently reset the running count back to zero every time the queue drained.
+		no += processed;
+
+		if (processed == 0)
 		{
-			disconnectStopwatch.Start();
+			// Nothing to do. The old loop had its delay commented out and spun the CPU flat out,
+			// re-querying SQL as fast as it could.
+			await Task.Delay(AppConfig.EmptyQueuePollDelay, shutdown.Token);
 		}
-		//totalDisconnectTime = disconnectStopwatch.Elapsed;
-		//Console.WriteLine($"Internet connection is down for: {totalDisconnectTime}");
-		//Console.WriteLine("No internet connection. Retrying in 5 seconds...");
-		//System.Threading.Thread.Sleep(5000); // Wait for 5 seconds before checking again
 	}
+}
+catch (OperationCanceledException)
+{
+	// Ctrl+C - fall through and flush.
+}
 
-	if (disconnectStopwatch.IsRunning)
+runLog.Flush();
+Console.WriteLine($"Stopped. {no - 1} row(s) processed.");
+
+static async Task WaitForInternetAsync(CancellationToken cancellationToken)
+{
+	if (IsInternetAvailable())
 	{
-		disconnectStopwatch.Stop();
-		totalDisconnectTime = disconnectStopwatch.Elapsed;
-		Console.WriteLine($"Internet connection was down for: {totalDisconnectTime}");
+		return;
 	}
 
-	//Console.WriteLine("Internet connection available. Connecting to Server ...");
+	var downSince = System.Diagnostics.Stopwatch.StartNew();
 
+	while (!IsInternetAvailable() && !cancellationToken.IsCancellationRequested)
+	{
+		Console.WriteLine($"No internet connection (down for {downSince.Elapsed}). Retrying...");
 
-	#endregion
+		// This delay existed but was commented out, so the retry loop pinged 8.8.8.8 in a
+		// tight spin whenever the network was down.
+		await Task.Delay(AppConfig.OfflineRetryDelay, cancellationToken);
+	}
 
-	 no = await dataService.ReadData(filePath,no);
-	// Add a delay before calling the method again
-	//await Task.Delay(5000); // Delay for 5 seconds (adjust as needed)
+	if (!cancellationToken.IsCancellationRequested)
+	{
+		Console.WriteLine($"Internet connection restored after {downSince.Elapsed}.");
+	}
 }
 
 static bool IsInternetAvailable()
 {
 	try
 	{
-		using (var ping = new Ping())
-		{
-			var reply = ping.Send("8.8.8.8", 3000); // Google's public DNS server
-			return reply.Status == IPStatus.Success;
-		}
+		using var ping = new Ping();
+		return ping.Send("8.8.8.8", 3000).Status == IPStatus.Success;
 	}
 	catch
 	{

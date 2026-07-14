@@ -1,0 +1,71 @@
+using Microsoft.Extensions.Configuration;
+
+namespace CoreLibrary
+{
+	public sealed class RabbitMqOptions
+	{
+		public string HostName { get; set; } = "localhost";
+		public int Port { get; set; } = 5672;
+		public string UserName { get; set; } = "guest";
+		public string Password { get; set; } = "guest";
+		public string QueueName { get; set; } = "hello";
+	}
+
+	/// <summary>
+	/// Central configuration for every app in the solution.
+	///
+	/// Values are resolved, in increasing order of precedence, from:
+	///   1. appsettings.json          - committed, placeholders only. NEVER put secrets here.
+	///   2. appsettings.Local.json    - git-ignored, holds the real credentials on a dev box.
+	///   3. environment variables     - e.g. ConnectionStrings__DefaultConnection, RabbitMq__Password.
+	/// </summary>
+	public static class AppConfig
+	{
+		private static readonly IConfigurationRoot Configuration = new ConfigurationBuilder()
+			.SetBasePath(AppContext.BaseDirectory)
+			.AddJsonFile("appsettings.json", optional: true, reloadOnChange: false)
+			.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
+			.AddEnvironmentVariables()
+			.Build();
+
+		/// <summary>
+		/// Which database this run measures against - the independent variable of the experiment.
+		/// Names a connection string under "ConnectionStrings", e.g. "Cloud" or "Edge".
+		///
+		/// Override per run without recompiling:  set Db=Edge in the environment, or in
+		/// appsettings.Local.json. This used to be done by commenting/uncommenting a line of C#.
+		/// </summary>
+		public static string Db => Configuration.GetValue("Db", "Cloud")!;
+
+		/// <summary>Connection string for the currently selected <see cref="Db"/>.</summary>
+		public static string SqlConnectionString =>
+			Configuration.GetConnectionString(Db)
+			?? Configuration.GetConnectionString("DefaultConnection")
+			?? throw new InvalidOperationException(
+				$"No connection string named '{Db}' (and no 'DefaultConnection' fallback) is configured. " +
+				$"Set it in appsettings.Local.json or via ConnectionStrings__{Db} in the environment.");
+
+		public static RabbitMqOptions RabbitMq =>
+			Configuration.GetSection("RabbitMq").Get<RabbitMqOptions>() ?? new RabbitMqOptions();
+
+		/// <summary>How many users to generate / rows to drain per batch.</summary>
+		public static int BatchSize => Configuration.GetValue("BatchSize", 4096);
+
+		/// <summary>How long to wait before re-polling when the queue table is empty.</summary>
+		public static TimeSpan EmptyQueuePollDelay =>
+			TimeSpan.FromMilliseconds(Configuration.GetValue("EmptyQueuePollDelayMs", 1000));
+
+		/// <summary>How long to wait between connectivity retries while the network is down.</summary>
+		public static TimeSpan OfflineRetryDelay =>
+			TimeSpan.FromMilliseconds(Configuration.GetValue("OfflineRetryDelayMs", 5000));
+
+		/// <summary>
+		/// Prefix applied to the generated .xlsx run logs, so a file states which experiment
+		/// condition produced it. Defaults to "{Db}_{BatchSize}_", e.g. "Cloud_4096_".
+		/// Set it explicitly to record the other conditions too, e.g. "offNet_Edge_4096_".
+		/// </summary>
+		public static string RunLabel => Configuration.GetValue<string>("RunLabel") is { Length: > 0 } label
+			? label
+			: $"{Db}_{BatchSize}_";
+	}
+}

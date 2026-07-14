@@ -1,135 +1,92 @@
-﻿using Dapper;
-using System.Data;
-using static System.Runtime.InteropServices.JavaScript.JSType;
-using System.Drawing;
 using System.Text;
-using Receive;
-using OfficeOpenXml;
 using CoreLibrary;
+using CoreLibrary.Models;
+using Dapper;
+using Newtonsoft.Json;
 
 namespace DataAccessLayer
 {
 	public interface IDataService
 	{
-		Task<int> ReadData(string filePath, int no );
+		/// <summary>
+		/// Claims and processes one batch of unread rows.
+		/// Returns how many rows were processed - 0 means the queue is currently drained.
+		/// </summary>
+		Task<int> ReadBatchAsync(ExcelRunLog runLog, int startNo);
 	}
 
 	public class DataService : IDataService
 	{
+		// Claims a batch and marks it read in a single atomic statement, so two buffering
+		// instances can't hand out the same row twice.
+		private const string ClaimBatchQuery = @"
+			WITH CTE AS (
+				SELECT TOP (@BatchSize)
+					ID,
+					Info,
+					ISRead,
+					DBTime,
+					SourceTime
+				FROM DataQueuing
+				WHERE ISRead = 'False'
+				ORDER BY SourceTime
+			)
+			UPDATE DataQueuing
+			SET
+				ISRead = 'True',
+				DBTime = GETUTCDATE()
+			OUTPUT inserted.ID, inserted.Info, inserted.ISRead, inserted.DBTime
+			FROM CTE
+			WHERE DataQueuing.ID = CTE.ID;";
+
 		private readonly IDbConnectionFactory _dbConnectionFactory;
+
 		public DataService(IDbConnectionFactory dbConnectionFactory)
 		{
 			_dbConnectionFactory = dbConnectionFactory;
 		}
 
-		public async Task<int> ReadData(string filePath, int no)
+		public async Task<int> ReadBatchAsync(ExcelRunLog runLog, int startNo)
 		{
-			using (var connection = _dbConnectionFactory.CreateConnection())
+			using var connection = _dbConnectionFactory.CreateConnection();
+
+			try
 			{
-				
-				try
+				var items = (await connection.QueryAsync<DataQueuing>(
+					ClaimBatchQuery, new { BatchSize = AppConfig.BatchSize })).ToList();
+
+				var no = startNo;
+
+				foreach (var item in items)
 				{
-					string selectQuery = @"
-										WITH CTE AS (
-											SELECT Top 4096
-												ID, 
-												Info, 
-												ISRead, 
-												DBTime, 
-												SourceTime,
-												ROW_NUMBER() OVER (ORDER BY SourceTime) AS rn
-											FROM DataQueuing
-											WHERE ISRead = 'False'
-										)
-										UPDATE DataQueuing
-										SET 
-											ISRead = 'True', 
-											DBTime = GETDATE()
-										OUTPUT inserted.ID, inserted.Info, inserted.ISRead, inserted.DBTime
-										FROM CTE
-										WHERE DataQueuing.ID = CTE.ID;";
+					var data = JsonConvert.DeserializeObject<Result>(item.Info);
 
-					connection.Open();
-					
-					var items = (await connection.QueryAsync<DataQueuing>(selectQuery)).ToList();
-					if (items != null && items.Count > 0)
+					if (data is null)
 					{
-						foreach (var item in items)
-						{
-
-							//query += $"{item.ID}, ";
-							var data = Newtonsoft.Json.JsonConvert.DeserializeObject<Result>(item.Info);
-							var size = Encoding.UTF8.GetByteCount(item.Info);
-							var timeNow = DateTime.Now;
-                            var diff = (timeNow - data.Sendtime).Ticks * 100;
-							if (diff < 0) diff *= -1;
-							Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}            --  {size}  ---  {diff}");
-							Console.WriteLine("Count -- Number  --   User   --  Size    ---  Diff");
-							Console.WriteLine("-----------------------------------------------------------------");
-							// Create or load the Excel file
-
-							FileInfo fileInfo = new FileInfo(filePath); // Set the license context for EPPlus
-							ExcelPackage.LicenseContext = LicenseContext.NonCommercial;
-							using (ExcelPackage package = new ExcelPackage(fileInfo))
-							{
-								ExcelWorksheet worksheet = package.Workbook.Worksheets["Sheet1"] ?? package.Workbook.Worksheets.Add("Sheet1");
-
-								// Find the next empty row
-								int row = worksheet.Dimension?.Rows + 1 ?? 1;
-
-								// Add headers if this is the first row
-								if (row == 1)
-								{
-									worksheet.Cells[row, 1].Value = "No";
-									worksheet.Cells[row, 2].Value = "Email";
-									worksheet.Cells[row, 3].Value = "Size (Bytes)";
-									worksheet.Cells[row, 4].Value = "Difference (TimeSpan)";
-									row++;
-								}
-
-								// Insert the data
-								worksheet.Cells[row, 1].Value = data.Number; // Assuming 1 as no, you can increment this as needed
-								worksheet.Cells[row, 2].Value = data.Email;
-								worksheet.Cells[row, 3].Value = size;
-								worksheet.Cells[row, 4].Value = diff;
-
-								// Save the package
-								package.Save();
-							}
-
-						}
+						Console.Error.WriteLine($"Row {item.ID} does not contain a valid Result payload; skipping.");
+						continue;
 					}
-					else
-					{
-						//Console.WriteLine("An error occurred or the result was null.");
-						return 0; // or an empty list if you prefer
-					}
-					return no;
+
+					var size = Encoding.UTF8.GetByteCount(item.Info);
+
+					// Both ends stamp UTC. See the note in Receive.cs - the previous code compared
+					// local clocks and forced the result positive, which masked clock skew.
+					var latencyMs = (DateTime.UtcNow - data.Sendtime).TotalMilliseconds;
+
+					Console.WriteLine($"{no++}  -- {data.Number} --   {data.Email}   --  {size}  ---  {latencyMs:F1}");
+
+					runLog.Append(data.Number, data.Email, size, latencyMs);
 				}
-				catch (Exception ex)
-				{
-					// Log or handle the exception
-					//Console.WriteLine($"An error occurred: {ex.Message}");
-					return no; // or an empty list if you prefer
-				}
-				finally
-				{
-					if (connection.State != ConnectionState.Closed)
-					{
-						connection.Close();
-					}
-				}
+
+				return items.Count;
+			}
+			catch (Exception ex)
+			{
+				// Was silently swallowed with the logging commented out, so a broken query or a
+				// dropped connection was indistinguishable from an empty queue.
+				Console.Error.WriteLine($"Failed to read batch: {ex.Message}");
+				return 0;
 			}
 		}
-
 	}
-
-	public class DataQueuing
-	{
-		public int ID { get; set; }
-		public string Info { get; set; }
-		public string ISRead { get; set; }
-		public int Size { get; set; }
-        public DateTime DBTime { get; set; }
-    }
 }
