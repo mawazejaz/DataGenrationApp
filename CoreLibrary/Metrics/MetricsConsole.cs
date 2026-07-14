@@ -15,6 +15,14 @@ namespace CoreLibrary.Metrics
 
 			foreach (var (metric, value, unit) in summary.ToRows())
 			{
+				// Section headers carry a null value and no unit.
+				if (value is null && unit.Length == 0 && metric.StartsWith("--", StringComparison.Ordinal))
+				{
+					Console.WriteLine();
+					Console.WriteLine($" {metric}");
+					continue;
+				}
+
 				var rendered = value switch
 				{
 					null => "n/a",

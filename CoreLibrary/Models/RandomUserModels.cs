@@ -12,6 +12,13 @@ namespace CoreLibrary.Models
 		/// <summary>Correlation id stamped by the producer so a message can be traced end to end.</summary>
 		public string Number { get; set; } = string.Empty;
 
+		/// <summary>
+		/// Monotonic 1..N sequence number stamped by the producer. Lets the fog node detect loss
+		/// (a gap), duplicates (a repeat) and reordering (a message overtaking an earlier one) -
+		/// none of which were observable before, so a dropped message was simply invisible.
+		/// </summary>
+		public int Seq { get; set; }
+
 		/// <summary>When the producer emitted this record. Always UTC - see DBWrapper.</summary>
 		public DateTime Sendtime { get; set; }
 

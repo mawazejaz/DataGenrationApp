@@ -44,9 +44,14 @@ namespace DataGenrationApp
 			Console.WriteLine("Count---- Number   --               User                      --  Size");
 			Console.WriteLine("-----------------------------------------------------------------");
 
+			var seq = 0;
+
 			foreach (var user in users)
 			{
 				user.Number = GenerateRandomAlphanumericString();
+
+				// Monotonic sequence, so the fog node can detect loss, duplicates and reordering.
+				user.Seq = ++seq;
 
 				// UTC, not local time: the consumers subtract this from their own clock to measure
 				// latency, and they may well run on another machine or in another timezone.

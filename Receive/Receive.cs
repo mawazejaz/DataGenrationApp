@@ -1,4 +1,3 @@
-using System.Net.NetworkInformation;
 using System.Text;
 using CoreLibrary;
 using CoreLibrary.Metrics;
@@ -9,7 +8,10 @@ using RabbitMQ.Client.Events;
 
 const string SentBytesHeader = "x-sent-bytes";
 
-await WaitForInternetAsync();
+// Outage duration is recorded, not discarded. In the off-net arm it dominates the latency, so a
+// result that omits it cannot be compared across runs or reproduced.
+var connectivity = new ConnectivityTracker();
+await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay);
 
 var rabbit = AppConfig.RabbitMq;
 var factory = new ConnectionFactory
@@ -29,7 +31,7 @@ channel.QueueDeclare(queue: rabbit.QueueName,
 					 autoDelete: false,
 					 arguments: null);
 
-var metrics = new RunMetrics("Queuing");
+var metrics = new RunMetrics("Queuing", connectivity);
 
 // Opened once and flushed periodically, instead of re-opening and re-saving the whole workbook
 // for every message - which made the logger's cost grow with batch size, the independent variable.
@@ -59,16 +61,26 @@ consumer.Received += (_, ea) =>
 
 		var receivedBytes = body.Length;
 		var sentBytes = ReadSentBytesHeader(ea) ?? 0;
+		var receivedUtc = DateTime.UtcNow;
 
 		// Both ends stamp UTC, so this is a real elapsed time. The old code compared two
 		// DateTime.Now values from potentially different machines, then took the absolute value -
 		// which silently turned clock skew into plausible-looking latency. A negative value here
 		// means the clocks disagree; that is worth seeing, not hiding.
-		var latencyMs = (DateTime.UtcNow - data.Sendtime).TotalMilliseconds;
+		var latencyMs = (receivedUtc - data.Sendtime).TotalMilliseconds;
 
 		Console.WriteLine($"{no++} -- {data.Number} -- {data.Email} -- {sentBytes} -- {receivedBytes} -- {latencyMs:F1}");
 
-		metrics.RecordMessage(sentBytes, receivedBytes, latencyMs);
+		metrics.Record(new MessageObservation(
+			Seq: data.Seq,
+			SentBytes: sentBytes,
+			ReceivedBytes: receivedBytes,
+			SentUtc: data.Sendtime,
+			ReceivedUtc: receivedUtc));
+
+		// Ready messages still sitting in the broker - queue depth.
+		metrics.RecordBacklog((int)channel.MessageCount(rabbit.QueueName));
+
 		runLog.Append(data.Number, data.Email, sentBytes, receivedBytes, latencyMs);
 	}
 	catch (Exception ex)
@@ -105,35 +117,4 @@ static int? ReadSentBytesHeader(BasicDeliverEventArgs ea)
 		byte[] bytes when int.TryParse(Encoding.UTF8.GetString(bytes), out var parsed) => parsed,
 		_ => null
 	};
-}
-
-static async Task WaitForInternetAsync()
-{
-	if (IsInternetAvailable())
-	{
-		return;
-	}
-
-	var downSince = System.Diagnostics.Stopwatch.StartNew();
-
-	while (!IsInternetAvailable())
-	{
-		Console.WriteLine($"No internet connection (down for {downSince.Elapsed}). Retrying...");
-		await Task.Delay(AppConfig.OfflineRetryDelay);
-	}
-
-	Console.WriteLine($"Internet connection restored after {downSince.Elapsed}.");
-}
-
-static bool IsInternetAvailable()
-{
-	try
-	{
-		using var ping = new Ping();
-		return ping.Send("8.8.8.8", 3000).Status == IPStatus.Success;
-	}
-	catch
-	{
-		return false;
-	}
 }

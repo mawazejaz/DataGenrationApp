@@ -1,4 +1,3 @@
-using System.Net.NetworkInformation;
 using CoreLibrary;
 using CoreLibrary.Metrics;
 using DataAccessLayer;
@@ -12,19 +11,23 @@ await using var serviceProvider = new ServiceCollection()
 
 var dataService = serviceProvider.GetRequiredService<IDataService>();
 
-var metrics = new RunMetrics("Buffering");
+// Outage duration is accumulated across the whole run and reported, rather than measured and
+// thrown away as it was before. In the off-net arm it dominates the latency.
+var connectivity = new ConnectivityTracker();
+var metrics = new RunMetrics("Buffering", connectivity);
+
 using var runLog = new ExcelRunLog(FileName.BufferingFileName());
 
 Console.WriteLine($"[Buffering] {AppConfig.Db} / {AppConfig.NetMode} / batch {AppConfig.BatchSize}");
 Console.WriteLine("################################################################");
 Console.WriteLine("Count -- Number  --   User   --  Sent  --  Recv  --  Latency (ms)");
 
-// Ctrl+C should flush the workbook rather than kill the run mid-write.
+// Ctrl+C should flush the workbook and write the summary, not kill the run mid-write.
 using var shutdown = new CancellationTokenSource();
 Console.CancelKeyPress += (_, e) =>
 {
 	e.Cancel = true;
-	Console.WriteLine("Shutting down, flushing run log...");
+	Console.WriteLine("Shutting down, writing summary...");
 	shutdown.Cancel();
 };
 
@@ -34,7 +37,7 @@ try
 {
 	while (!shutdown.IsCancellationRequested)
 	{
-		await WaitForInternetAsync(shutdown.Token);
+		await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay, shutdown.Token);
 
 		var processed = await dataService.ReadBatchAsync(runLog, metrics, no);
 
@@ -52,46 +55,9 @@ try
 }
 catch (OperationCanceledException)
 {
-	// Ctrl+C - fall through and flush.
+	// Ctrl+C - fall through and write the summary.
 }
 
 var summary = metrics.Snapshot();
 runLog.WriteSummary(summary);
 MetricsConsole.Print(summary);
-
-static async Task WaitForInternetAsync(CancellationToken cancellationToken)
-{
-	if (IsInternetAvailable())
-	{
-		return;
-	}
-
-	var downSince = System.Diagnostics.Stopwatch.StartNew();
-
-	while (!IsInternetAvailable() && !cancellationToken.IsCancellationRequested)
-	{
-		Console.WriteLine($"No internet connection (down for {downSince.Elapsed}). Retrying...");
-
-		// This delay existed but was commented out, so the retry loop pinged 8.8.8.8 in a
-		// tight spin whenever the network was down.
-		await Task.Delay(AppConfig.OfflineRetryDelay, cancellationToken);
-	}
-
-	if (!cancellationToken.IsCancellationRequested)
-	{
-		Console.WriteLine($"Internet connection restored after {downSince.Elapsed}.");
-	}
-}
-
-static bool IsInternetAvailable()
-{
-	try
-	{
-		using var ping = new Ping();
-		return ping.Send("8.8.8.8", 3000).Status == IPStatus.Success;
-	}
-	catch
-	{
-		return false;
-	}
-}

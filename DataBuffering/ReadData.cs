@@ -41,6 +41,10 @@ namespace DataAccessLayer
 			FROM CTE
 			WHERE DataQueuing.ID = CTE.ID;";
 
+		// Rows still waiting to be picked up - the buffering equivalent of queue depth.
+		private const string BacklogQuery =
+			"SELECT COUNT(*) FROM DataQueuing WHERE ISRead = 'False';";
+
 		private readonly IDbConnectionFactory _dbConnectionFactory;
 
 		public DataService(IDbConnectionFactory dbConnectionFactory)
@@ -54,6 +58,9 @@ namespace DataAccessLayer
 
 			try
 			{
+				// Sample the backlog before claiming, so peak depth during an outage is visible.
+				metrics.RecordBacklog(await connection.ExecuteScalarAsync<int>(BacklogQuery));
+
 				var items = (await connection.QueryAsync<DataQueuing>(
 					ClaimBatchQuery, new { BatchSize = AppConfig.BatchSize })).ToList();
 
@@ -74,14 +81,37 @@ namespace DataAccessLayer
 					// came back out of the database.
 					var sentBytes = item.Size;
 					var receivedBytes = Encoding.UTF8.GetByteCount(item.Info);
+					var receivedUtc = DateTime.UtcNow;
+
+					// Decompose the end-to-end latency using the timestamps the row already
+					// carries. These three existed all along and were never read.
+					//
+					//   Sendtime --ingest--> SourceTime --dwell--> DBTime --delivery--> now
+					//
+					// Dwell is the interesting one: it is DBTime - SourceTime, and BOTH come from
+					// the SQL server's own clock, so it is immune to any clock skew between the
+					// producer and this machine. Where end-to-end latency is only as trustworthy
+					// as the two clocks, dwell is trustworthy unconditionally.
+					var ingestMs = (item.SourceTime - data.Sendtime).TotalMilliseconds;
+					var dwellMs = (item.DBTime - item.SourceTime).TotalMilliseconds;
+					var deliveryMs = (receivedUtc - item.DBTime).TotalMilliseconds;
 
 					// Both ends stamp UTC. See the note in Receive.cs - the previous code compared
 					// local clocks and forced the result positive, which masked clock skew.
-					var latencyMs = (DateTime.UtcNow - data.Sendtime).TotalMilliseconds;
+					var latencyMs = (receivedUtc - data.Sendtime).TotalMilliseconds;
 
-					Console.WriteLine($"{no++} -- {data.Number} -- {data.Email} -- {sentBytes} -- {receivedBytes} -- {latencyMs:F1}");
+					Console.WriteLine($"{no++} -- {data.Number} -- {data.Email} -- {sentBytes} -- {receivedBytes} -- {latencyMs:F1} (dwell {dwellMs:F1})");
 
-					metrics.RecordMessage(sentBytes, receivedBytes, latencyMs);
+					metrics.Record(new MessageObservation(
+						Seq: data.Seq,
+						SentBytes: sentBytes,
+						ReceivedBytes: receivedBytes,
+						SentUtc: data.Sendtime,
+						ReceivedUtc: receivedUtc,
+						IngestMs: ingestMs,
+						DwellMs: dwellMs,
+						DeliveryMs: deliveryMs));
+
 					runLog.Append(data.Number, data.Email, sentBytes, receivedBytes, latencyMs);
 				}
 
