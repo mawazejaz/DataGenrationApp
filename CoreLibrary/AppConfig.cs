@@ -65,6 +65,34 @@ namespace CoreLibrary
 		/// <summary>How many users to generate / rows to drain per batch.</summary>
 		public static int BatchSize => Configuration.GetValue("BatchSize", 4096);
 
+		/// <summary>
+		/// How many cloud inserts the producer keeps in flight at once.
+		///
+		/// One insert costs a round trip to Azure - measured at ~271 ms, of which ~240 ms is pure
+		/// network RTT. Awaiting each one in turn caps the producer at under 4 messages/second,
+		/// which put a full experiment matrix at ~48 hours of producing alone. Overlapping the
+		/// round trips removes that wall without changing what is measured: every message still
+		/// gets its own row, its own sequence number and its own Sendtime.
+		///
+		/// 1 restores the old strictly-sequential behaviour.
+		/// </summary>
+		public static int ProducerConcurrency => Configuration.GetValue("ProducerConcurrency", 8);
+
+		/// <summary>
+		/// A consumer stops once it has this many messages, so a run ends by itself and the
+		/// experiment runner does not have to signal it. Defaults to the batch size.
+		/// </summary>
+		public static int StopAfterMessages => Configuration.GetValue("StopAfterMessages", BatchSize);
+
+		/// <summary>
+		/// A consumer also stops if nothing arrives for this long AFTER its first message. Guards
+		/// a run that loses messages from hanging forever. It deliberately does not start counting
+		/// until the first message lands, so a consumer waiting out an off-net outage is not killed
+		/// while it is doing exactly what it is supposed to do.
+		/// </summary>
+		public static TimeSpan IdleTimeout =>
+			TimeSpan.FromSeconds(Configuration.GetValue("IdleTimeoutSeconds", 120));
+
 		/// <summary>How long to wait before re-polling when the queue table is empty.</summary>
 		public static TimeSpan EmptyQueuePollDelay =>
 			TimeSpan.FromMilliseconds(Configuration.GetValue("EmptyQueuePollDelayMs", 1000));

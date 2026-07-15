@@ -24,33 +24,55 @@ ClockProbe.Report(clock);
 // summary is written on Ctrl+C, on process exit, or on normal completion - whichever comes first.
 using var session = RunSession.Start("Buffering", FileName.BufferingFileName(), connectivity, clock);
 
+// The run ends by itself, so the experiment runner never has to signal this process: it stops once
+// the whole batch has been drained, or once nothing has arrived for IdleTimeout AFTER the first
+// row. The idle clock does not start until that first row lands - otherwise a consumer patiently
+// waiting out an off-net outage would be killed for doing exactly its job.
+var stopAfter = AppConfig.StopAfterMessages;
+
 Console.WriteLine("################################################################");
 Console.WriteLine("Count -- Number  --   User   --  Sent  --  Recv  --  Latency (ms)");
-Console.WriteLine(" Press Ctrl+C to finish the run and write the summary.");
+Console.WriteLine($" Waiting for {stopAfter} row(s). Stops by itself, or on Ctrl+C.");
 
 var no = 1;
+var lastRowAt = DateTime.UtcNow;
+var anyReceived = false;
 
 try
 {
-	while (!session.Token.IsCancellationRequested)
+	while (!session.Token.IsCancellationRequested && no - 1 < stopAfter)
 	{
 		await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay, session.Token);
 
-		var processed = await dataService.ReadBatchAsync(session.Log, session.Metrics, no);
+		var processed = await dataService.ReadBatchAsync(session.Log, session.Metrics, no, clock);
 
 		// The old code did `no = await ReadData(...)` and ReadData returned 0 on an empty queue,
 		// which silently reset the running count back to zero every time the queue drained.
 		no += processed;
 
-		if (processed == 0)
+		if (processed > 0)
 		{
-			// Nothing to do. The old loop had its delay commented out and spun the CPU flat out,
-			// re-querying SQL as fast as it could.
-			await Task.Delay(AppConfig.EmptyQueuePollDelay, session.Token);
+			lastRowAt = DateTime.UtcNow;
+			anyReceived = true;
+			continue;
 		}
+
+		if (anyReceived && DateTime.UtcNow - lastRowAt > AppConfig.IdleTimeout)
+		{
+			Console.WriteLine($"No rows for {AppConfig.IdleTimeout.TotalSeconds:F0}s - " +
+							  $"ending run with {no - 1} of {stopAfter} drained.");
+			break;
+		}
+
+		// Nothing to do. The old loop had its delay commented out and spun the CPU flat out,
+		// re-querying SQL as fast as it could.
+		await Task.Delay(AppConfig.EmptyQueuePollDelay, session.Token);
 	}
 }
 catch (OperationCanceledException)
 {
 	// Ctrl+C. The session has already written the summary.
 }
+
+// Complete only if the whole batch actually arrived.
+session.Finish(completed: no - 1 >= stopAfter);

@@ -61,6 +61,14 @@ namespace DataGenrationApp
 
 			var seq = 0;
 
+			// One cloud insert costs a round trip to Azure (~271 ms, almost all of it network RTT).
+			// Awaiting each one in turn capped the producer below 4 messages/second. The inserts now
+			// overlap - up to ProducerConcurrency in flight - and the queue publish no longer waits
+			// behind the insert at all. Nothing about what is MEASURED changes: every message keeps
+			// its own row, sequence number and Sendtime.
+			using var inFlight = new SemaphoreSlim(Math.Max(1, AppConfig.ProducerConcurrency));
+			var inserts = new List<Task>(users.Count);
+
 			foreach (var user in users)
 			{
 				if (session.Token.IsCancellationRequested)
@@ -90,45 +98,69 @@ namespace DataGenrationApp
 				// buffering-vs-queuing comparison in favour of queuing.
 				var serializedMessage = JsonConvert.SerializeObject(user);
 				var size = Encoding.UTF8.GetByteCount(serializedMessage);
-
-				// The producer measures its own per-message emit cost, split into the two things
-				// it actually does. The SQL insert time is worth watching: in the old code the
-				// queue message was timestamped AFTER this await completed while the SQL row was
-				// timestamped before it, so precisely this quantity was being added to buffering's
-				// measured latency and withheld from queuing's. Now it is a number you can read.
 				var emitStart = DateTime.UtcNow;
 
-				await _dataService.InsertDataAsync(new DataQueuing
+				// Publish first and immediately. The RabbitMQ channel is NOT thread-safe, so this
+				// stays on the single producer thread - it is sub-millisecond anyway.
+				_rabbitMQService.SendMessage(serializedMessage, size);
+				var publishMs = (DateTime.UtcNow - emitStart).TotalMilliseconds;
+
+				// Insert concurrently.
+				await inFlight.WaitAsync(session.Token).ConfigureAwait(false);
+
+				var row = new DataQueuing
 				{
 					Number = user.Number,
 					Info = serializedMessage,
 					Size = size
-				});
+				};
 
-				var afterInsert = DateTime.UtcNow;
+				var capturedSeq = user.Seq;
+				var capturedEmail = user.Email;
+				var capturedNumber = user.Number;
 
-				_rabbitMQService.SendMessage(serializedMessage, size);
+				inserts.Add(Task.Run(async () =>
+				{
+					try
+					{
+						var insertStart = DateTime.UtcNow;
+						await _dataService.InsertDataAsync(row);
+						var insertEnd = DateTime.UtcNow;
 
-				var emitEnd = DateTime.UtcNow;
+						var insertMs = (insertEnd - insertStart).TotalMilliseconds;
 
-				var insertMs = (afterInsert - emitStart).TotalMilliseconds;
-				var publishMs = (emitEnd - afterInsert).TotalMilliseconds;
+						// RunMetrics and ExcelRunLog are both lock-guarded, so recording from these
+						// concurrent tasks is safe.
+						metrics.Record(new MessageObservation(
+							Seq: capturedSeq,
+							SentBytes: size,
+							ReceivedBytes: size,
+							SentUtc: emitStart,
+							ReceivedUtc: insertEnd,   // "latency" here = total emit cost per message
+							IngestMs: insertMs,       // -> cloud SQL insert
+							DeliveryMs: publishMs));  // -> RabbitMQ publish
 
-				metrics.Record(new MessageObservation(
-					Seq: user.Seq,
-					SentBytes: size,
-					ReceivedBytes: size,
-					SentUtc: emitStart,
-					ReceivedUtc: emitEnd,        // "latency" here = total emit cost per message
-					IngestMs: insertMs,          // -> cloud SQL insert
-					DeliveryMs: publishMs));     // -> RabbitMQ publish
+						runLog.Append(capturedNumber, capturedEmail,
+									  sentBytes: size, receivedBytes: size,
+									  latencyMs: (insertEnd - emitStart).TotalMilliseconds);
+					}
+					finally
+					{
+						inFlight.Release();
+					}
+				}, session.Token));
 
-				runLog.Append(user.Number, user.Email, sentBytes: size, receivedBytes: size,
-							  latencyMs: (emitEnd - emitStart).TotalMilliseconds);
+				if (no % 100 == 0 || no == 1)
+				{
+					Console.WriteLine($"{no} / {users.Count} emitted...");
+				}
 
-				Console.WriteLine($"{no++} ---- {user.Number}  --               {user.Email}                      --  {size}");
-				Console.WriteLine("-----------------------------------------------------------------");
+				no++;
 			}
+
+			// Every row must actually land before the run is declared complete - otherwise the
+			// consumers would be measured against a batch the producer had not finished writing.
+			await Task.WhenAll(inserts).ConfigureAwait(false);
 
 			session.Finish(completed: !session.Token.IsCancellationRequested);
 

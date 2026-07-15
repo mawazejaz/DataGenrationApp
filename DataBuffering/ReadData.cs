@@ -13,7 +13,7 @@ namespace DataAccessLayer
 		/// Claims and processes one batch of unread rows.
 		/// Returns how many rows were processed - 0 means the queue is currently drained.
 		/// </summary>
-		Task<int> ReadBatchAsync(ExcelRunLog runLog, RunMetrics metrics, int startNo);
+		Task<int> ReadBatchAsync(ExcelRunLog runLog, RunMetrics metrics, int startNo, ClockOffset? clock);
 	}
 
 	public class DataService : IDataService
@@ -52,8 +52,20 @@ namespace DataAccessLayer
 			_dbConnectionFactory = dbConnectionFactory;
 		}
 
-		public async Task<int> ReadBatchAsync(ExcelRunLog runLog, RunMetrics metrics, int startNo)
+		public async Task<int> ReadBatchAsync(
+			ExcelRunLog runLog, RunMetrics metrics, int startNo, ClockOffset? clock)
 		{
+			// SourceTime and DBTime come from the SQL SERVER's clock; Sendtime and "now" come from
+			// THIS machine's. Those two clocks disagree - measured, not assumed - so the stage
+			// timings must be brought into one clock domain before they are subtracted.
+			//
+			//   offset = local - server   =>   local_equivalent(serverTime) = serverTime + offset
+			//
+			// Without this, a machine running 730 ms behind the server reports ingest 730 ms too
+			// high and delivery 730 ms too low (often negative). Dwell is immune either way, since
+			// both of its stamps are the server's.
+			var offsetMs = clock?.OffsetMs ?? 0.0;
+
 			using var connection = _dbConnectionFactory.CreateConnection();
 
 			try
@@ -92,9 +104,13 @@ namespace DataAccessLayer
 					// the SQL server's own clock, so it is immune to any clock skew between the
 					// producer and this machine. Where end-to-end latency is only as trustworthy
 					// as the two clocks, dwell is trustworthy unconditionally.
-					var ingestMs = (item.SourceTime - data.Sendtime).TotalMilliseconds;
-					var dwellMs = (item.DBTime - item.SourceTime).TotalMilliseconds;
-					var deliveryMs = (receivedUtc - item.DBTime).TotalMilliseconds;
+					// Server stamps, shifted into this machine's clock domain.
+					var sourceLocal = item.SourceTime.AddMilliseconds(offsetMs);
+					var dbLocal = item.DBTime.AddMilliseconds(offsetMs);
+
+					var ingestMs = (sourceLocal - data.Sendtime).TotalMilliseconds;
+					var dwellMs = (item.DBTime - item.SourceTime).TotalMilliseconds;   // server-only: skew-free
+					var deliveryMs = (receivedUtc - dbLocal).TotalMilliseconds;
 
 					// Both ends stamp UTC. See the note in Receive.cs - the previous code compared
 					// local clocks and forced the result positive, which masked clock skew.

@@ -72,6 +72,10 @@ namespace Results
 
 			using var package = new ExcelPackage();
 
+			// MainResults + RunData first: they are the sheets the paper is built from, and the
+			// only ones whose figures are live formulas rather than baked-in constants.
+			MainResultsSheets.Write(package, records);
+
 			WriteTable1(package, conditions);
 			WriteResources(package, conditions);
 			WriteAllMetrics(package, conditions, records);

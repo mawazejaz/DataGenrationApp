@@ -25,10 +25,31 @@ var factory = new ConnectionFactory
 	HostName = rabbit.HostName,
 	Port = rabbit.Port,
 	UserName = rabbit.UserName,
-	Password = rabbit.Password
+	Password = rabbit.Password,
+	AutomaticRecoveryEnabled = true
 };
 
-using var connection = factory.CreateConnection();
+// In the off-net arm this consumer is deliberately STARTED while the cloud link is cut, so the
+// first connection attempt is expected to fail. Retry until the outage lifts instead of dying -
+// waiting out the outage IS the measurement.
+IConnection connection = null!;
+
+while (true)
+{
+	try
+	{
+		connection = factory.CreateConnection();
+		break;
+	}
+	catch (Exception ex)
+	{
+		Console.WriteLine($"Broker unreachable ({ex.GetType().Name}); retrying in " +
+						  $"{AppConfig.OfflineRetryDelay.TotalSeconds:F0}s...");
+		await connectivity.WaitForConnectivityAsync(AppConfig.OfflineRetryDelay);
+	}
+}
+
+using var _ = connection;
 using var channel = connection.CreateModel();
 
 channel.QueueDeclare(queue: rabbit.QueueName,
@@ -49,12 +70,25 @@ Console.WriteLine("#############################################################
 Console.WriteLine("Count -- Number  --   User   --  Sent  --  Recv  --  Latency (ms)");
 
 var no = 1;
+
+// The run ends by itself, so the experiment runner never has to signal this process: it stops once
+// the whole batch has arrived, or once nothing has arrived for IdleTimeout AFTER the first message.
+// The idle clock deliberately does not start until the first message lands - otherwise a consumer
+// patiently waiting out an off-net outage would be killed for doing exactly its job.
+var stopAfter = AppConfig.StopAfterMessages;
+var done = new TaskCompletionSource();
+var lastMessageAt = DateTime.UtcNow;
+var anyReceived = false;
+
 var consumer = new EventingBasicConsumer(channel);
 
 consumer.Received += (_, ea) =>
 {
 	try
 	{
+		lastMessageAt = DateTime.UtcNow;
+		anyReceived = true;
+
 		var body = ea.Body.ToArray();
 		var message = Encoding.UTF8.GetString(body);
 		var data = JsonConvert.DeserializeObject<Result>(message);
@@ -89,6 +123,11 @@ consumer.Received += (_, ea) =>
 		metrics.RecordBacklog((int)channel.MessageCount(rabbit.QueueName));
 
 		runLog.Append(data.Number, data.Email, sentBytes, receivedBytes, latencyMs);
+
+		if (no > stopAfter)
+		{
+			done.TrySetResult();
+		}
 	}
 	catch (Exception ex)
 	{
@@ -101,10 +140,34 @@ channel.BasicConsume(queue: rabbit.QueueName,
 					 autoAck: true,
 					 consumer: consumer);
 
-Console.WriteLine(" Press [enter] to finish the run and write the summary (or Ctrl+C - both work now).");
-Console.ReadLine();
+Console.WriteLine($" Waiting for {stopAfter} message(s). Stops by itself, or on Ctrl+C.");
 
-session.Finish(completed: true);
+// Idle watchdog: only armed once the first message has arrived.
+var idleWatch = Task.Run(async () =>
+{
+	while (!done.Task.IsCompleted && !session.Token.IsCancellationRequested)
+	{
+		await Task.Delay(1000);
+
+		if (anyReceived && DateTime.UtcNow - lastMessageAt > AppConfig.IdleTimeout)
+		{
+			Console.WriteLine($"No message for {AppConfig.IdleTimeout.TotalSeconds:F0}s - " +
+							  $"ending run with {no - 1} of {stopAfter} received.");
+			done.TrySetResult();
+		}
+	}
+});
+
+using (session.Token.Register(() => done.TrySetResult()))
+{
+	await done.Task;
+}
+
+await idleWatch;
+
+// Complete only if the whole batch actually arrived. A run that ended on the idle watchdog is
+// short of messages, and must not be written up as though it were whole.
+session.Finish(completed: no - 1 >= stopAfter);
 
 static int? ReadSentBytesHeader(BasicDeliverEventArgs ea)
 {
