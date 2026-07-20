@@ -38,15 +38,16 @@ namespace ExperimentRunner
 			TimeSpan.FromMinutes(Configuration.GetValue("RunTimeoutMinutes", 90));
 
 		/// <summary>
-		/// The gap left BETWEEN one run finishing and the next starting. Spacing the runs out gives the
-		/// machine and the network time to settle between configurations, and spreads the matrix across
-		/// the day so the samples are not all taken under one momentary condition. There is no gap
-		/// before the first run or after the last - only between.
-		///
-		/// Override with BetweenRunsMinutes (e.g. BetweenRunsMinutes=0 to run back-to-back).
+		/// An OPTIONAL extra gap left BETWEEN one run finishing and the next starting. It is not needed
+		/// for correctness: a run only returns once BOTH receivers - the queuing consumer and the
+		/// buffering consumer - have taken their whole batch, and the next run drains any stale rows
+		/// before it produces, so the next round already starts exactly when all data has been received.
+		/// The default is therefore 0 (back-to-back). Set BetweenRunsMinutes to a positive value only
+		/// to deliberately spread the matrix across the day so the samples are not all taken under one
+		/// momentary condition. There is no gap before the first run or after the last - only between.
 		/// </summary>
 		public static TimeSpan BetweenRuns =>
-			TimeSpan.FromMinutes(Configuration.GetValue("BetweenRunsMinutes", 30));
+			TimeSpan.FromMinutes(Configuration.GetValue("BetweenRunsMinutes", 0));
 
 		/// <summary>
 		/// A random outage length, but DETERMINISTIC for a given cell: the seed comes from the cell

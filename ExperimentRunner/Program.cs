@@ -32,7 +32,7 @@ Console.WriteLine("=============================================================
 Console.WriteLine($" Batch sizes : {string.Join(", ", batchSizes)}");
 Console.WriteLine($" Repetitions : {repetitions}");
 Console.WriteLine($" Net modes   : {string.Join(", ", netModes)}");
-Console.WriteLine($" Between runs: {betweenRuns.TotalMinutes:F0} min gap");
+Console.WriteLine($" Between runs: {(betweenRuns > TimeSpan.Zero ? $"{betweenRuns.TotalMinutes:F0} min gap" : "back-to-back (next starts once both receivers finish)")}");
 Console.WriteLine($" Results     : {resultsFolder}");
 Console.WriteLine($" Outage      : random {ExperimentConfig.OutageMin.TotalSeconds:F0}" +
 				  $"-{ExperimentConfig.OutageMax.TotalSeconds:F0} s (off-net only)");
@@ -87,7 +87,9 @@ var toRun = scenarios.Pending.Select(e => e.Spec).ToList();
 var remaining = toRun.Count;
 var gapTotal = TimeSpan.FromTicks(betweenRuns.Ticks * Math.Max(0, remaining - 1));
 
-Console.WriteLine($" To run now  : {remaining}  (~{gapTotal.TotalHours:F1} h of gaps alone between them)");
+Console.WriteLine(betweenRuns > TimeSpan.Zero
+	? $" To run now  : {remaining}  (~{gapTotal.TotalHours:F1} h of gaps alone between them)"
+	: $" To run now  : {remaining}  (back-to-back, no gaps)");
 Console.WriteLine();
 
 if (remaining == 0)
