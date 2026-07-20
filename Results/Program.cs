@@ -54,6 +54,10 @@ foreach (var c in conditions.Where(c => c.IsIncomplete))
 var output = Path.Combine(folder, $"Results_{DateTime.Now:dd-MM-yyyy_HH-mm-ss}.xlsx");
 ResultsWorkbook.Write(output, conditions, records, skipped);
 
+// The combined, LIVE-linked master: one "Results.xlsx" whose formulas read every run log in this
+// folder directly, so it stays current as runs are added or re-run. This is the file to open.
+var linked = LinkedResultsWorkbook.Write(folder);
+
 Console.WriteLine();
 Console.WriteLine("=== Table 1 (measured | clock-corrected) ===");
 Console.WriteLine($"{"DB",-6} {"Net",-7} {"Batch",6} {"Buf (s)",9} {"Queue (s)",9} {"Gain (%)",9} | " +
@@ -164,5 +168,13 @@ Console.WriteLine("  Sheet 'Resources'  - CPU, memory, power and network, per pr
 Console.WriteLine("  Sheet 'AllMetrics' - every metric x every program (derived from RunSummary,");
 Console.WriteLine("                       so nothing collected can go missing here)");
 Console.WriteLine("  Sheet 'Runs'       - which files were read, and which were skipped");
+
+Console.WriteLine();
+Console.WriteLine($"Combined master (LIVE links to {linked.Linked} run log(s)): {linked.OutputPath}");
+Console.WriteLine("  Sheet 'RunData'    - one row per run log; every measured cell is an external");
+Console.WriteLine("                       formula reading that file's Summary directly (VLOOKUP by name)");
+Console.WriteLine("  Sheet 'MainResults'- per (NetMode x BatchSize) cell, aggregated from RunData by formula");
+Console.WriteLine("  Keep Results.xlsx in this folder alongside the run logs - the links are relative.");
+Console.WriteLine("  Excel may ask to 'Enable/Update links' on open; allow it to refresh from the files.");
 
 return 0;

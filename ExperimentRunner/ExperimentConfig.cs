@@ -18,7 +18,7 @@ namespace ExperimentRunner
 			.Build();
 
 		public static int[] BatchSizes =>
-			Split(Configuration.GetValue("BatchSizes", "1024,2048,4096,8192,16384")!)
+			Split(Configuration.GetValue("BatchSizes", "1024,2048,4096")!)
 				.Select(int.Parse)
 				.ToArray();
 
@@ -36,6 +36,17 @@ namespace ExperimentRunner
 		/// <summary>A single program is killed if it runs longer than this, so one wedged run cannot eat the night.</summary>
 		public static TimeSpan RunTimeout =>
 			TimeSpan.FromMinutes(Configuration.GetValue("RunTimeoutMinutes", 90));
+
+		/// <summary>
+		/// The gap left BETWEEN one run finishing and the next starting. Spacing the runs out gives the
+		/// machine and the network time to settle between configurations, and spreads the matrix across
+		/// the day so the samples are not all taken under one momentary condition. There is no gap
+		/// before the first run or after the last - only between.
+		///
+		/// Override with BetweenRunsMinutes (e.g. BetweenRunsMinutes=0 to run back-to-back).
+		/// </summary>
+		public static TimeSpan BetweenRuns =>
+			TimeSpan.FromMinutes(Configuration.GetValue("BetweenRunsMinutes", 30));
 
 		/// <summary>
 		/// A random outage length, but DETERMINISTIC for a given cell: the seed comes from the cell

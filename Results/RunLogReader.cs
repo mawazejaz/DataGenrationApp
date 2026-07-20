@@ -67,7 +67,8 @@ namespace Results
 			var files = Directory
 				.EnumerateFiles(folder, "*.xlsx", SearchOption.TopDirectoryOnly)
 				.Where(f => !Path.GetFileName(f).StartsWith("~$", StringComparison.Ordinal))  // Excel lock files
-				.Where(f => !Path.GetFileName(f).StartsWith("Results_", StringComparison.Ordinal))  // our own output
+				.Where(f => !Path.GetFileName(f).StartsWith("Results_", StringComparison.Ordinal))  // snapshot output
+				.Where(f => !Path.GetFileName(f).Equals("Results.xlsx", StringComparison.OrdinalIgnoreCase))  // linked master
 				.OrderBy(f => f);
 
 			foreach (var file in files)

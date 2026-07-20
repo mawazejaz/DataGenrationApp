@@ -6,7 +6,9 @@ namespace Results
 	/// <summary>
 	/// Writes the two sheets the paper is actually built from:
 	///
-	///   RunData     - one row per run log, every metric, as VALUES. The raw table.
+	///   RunData     - one row per run log, every metric. In the default (snapshot) mode these are
+	///                 VALUES read off disk; in linked mode each measurement cell is a LIVE external
+	///                 formula that reads the source workbook directly (see LinkedResultsWorkbook).
 	///   MainResults - one row per (NetMode x BatchSize) cell, as LIVE EXCEL FORMULAS that read
 	///                 RunData and aggregate the repetitions.
 	///
@@ -17,73 +19,105 @@ namespace Results
 	/// </summary>
 	public static class MainResultsSheets
 	{
-		/// <summary>RunData columns, in fixed order. MainResults' formulas depend on this order.</summary>
-		private static readonly (string Header, Func<RunRecord, object?> Value)[] Columns =
+		/// <summary>How a RunData column is filled.</summary>
+		private enum Kind
 		{
-			("NetMode",          r => r.NetMode),
-			("BatchSize",        r => r.BatchSize),
-			("Program",          r => r.Program),
-			("Rep",              r => RepOf(r)),
-			("RunStatus",        r => r.Text("Run status")),
-			("Messages",         r => r.Number("Messages processed")),
+			/// <summary>Run identity (net mode, batch, program, status, file). Always a literal - the
+			/// aggregation's COUNTIFS/AVERAGEIFS filter on these, and they never change per run.</summary>
+			Id,
 
-			("LatencyMean_ms",   r => r.Number("Latency mean")),
-			("LatencyP50_ms",    r => r.Number("Latency p50 (median)")),
-			("LatencyP95_ms",    r => r.Number("Latency p95")),
-			("LatencyP99_ms",    r => r.Number("Latency p99")),
-			("LatencySD_ms",     r => r.Number("Latency std dev")),
-			("LatencyCI95_ms",   r => r.Number("Latency 95% CI (+/-)")),
-			("Jitter_ms",        r => r.Number("Jitter (RFC 3550, skew-free)")),
-			("Dwell_ms",         r => r.Number("Dwell: in cloud DB (skew-free)")),
+			/// <summary>A measured number. Literal in snapshot mode; a live VLOOKUP in linked mode.</summary>
+			Num,
 
-			("Throughput_Mbps",  r => r.Number("Throughput (wall clock)")),
-			("Goodput_Mbps",     r => r.Number("Goodput (while draining)")),
-			("MsgPerSec",        r => r.Number("Message rate")),
+			/// <summary>A measured text value (e.g. energy source). Literal or live, like Num.</summary>
+			Txt
+		}
 
-			("SentBytes",        r => r.Number("Data sent (payload)")),
-			("RecvBytes",        r => r.Number("Data received (payload)")),
-			("ByteDiff",         r => r.Number("Byte difference (sent - received)")),
-			("MeanMsgBytes",     r => r.Number("Mean message size")),
+		/// <summary>
+		/// One RunData column: its header, the Summary metric it maps to (for the linked VLOOKUP),
+		/// how it is filled, and how to read it as a literal value from a RunRecord.
+		/// </summary>
+		private sealed record Column(string Header, string? Metric, Kind Kind, Func<RunRecord, object?> Value);
 
-			("CPU_s",            r => r.Number("CPU time")),
-			("CPU_ms_per_msg",   r => r.Number("CPU cost per message")),
-			("CPU_pct_core",     r => r.Number("CPU utilisation (of 1 core)")),
-			("GCPause_ms",       r => r.Number("GC pause total")),
+		/// <summary>RunData columns, in fixed order. MainResults' formulas depend on this order.</summary>
+		private static readonly Column[] Columns =
+		{
+			new("NetMode",          "Network mode",                     Kind.Id,  r => r.NetMode),
+			new("BatchSize",        "Batch size",                       Kind.Id,  r => r.BatchSize),
+			new("Program",          "Program",                          Kind.Id,  r => r.Program),
+			new("Rep",              null,                               Kind.Id,  r => RepOf(r)),
+			new("RunStatus",        "Run status",                       Kind.Id,  r => r.Text("Run status")),
+			new("Messages",         "Messages processed",               Kind.Num, r => r.Number("Messages processed")),
 
-			("PeakWS_B",         r => r.Number("Peak working set")),
-			("WSDelta_B",        r => r.Number("Working set delta")),
-			("Alloc_B_per_msg",  r => r.Number("Allocated per message")),
+			new("LatencyMean_ms",   "Latency mean",                     Kind.Num, r => r.Number("Latency mean")),
+			new("LatencyP50_ms",    "Latency p50 (median)",             Kind.Num, r => r.Number("Latency p50 (median)")),
+			new("LatencyP95_ms",    "Latency p95",                      Kind.Num, r => r.Number("Latency p95")),
+			new("LatencyP99_ms",    "Latency p99",                      Kind.Num, r => r.Number("Latency p99")),
+			new("LatencySD_ms",     "Latency std dev",                  Kind.Num, r => r.Number("Latency std dev")),
+			new("LatencyCI95_ms",   "Latency 95% CI (+/-)",             Kind.Num, r => r.Number("Latency 95% CI (+/-)")),
+			new("Jitter_ms",        "Jitter (RFC 3550, skew-free)",     Kind.Num, r => r.Number("Jitter (RFC 3550, skew-free)")),
+			new("Dwell_ms",         "Dwell: in cloud DB (skew-free)",   Kind.Num, r => r.Number("Dwell: in cloud DB (skew-free)")),
 
-			("Energy_J",         r => r.Number("Energy")),
-			("Energy_mJ_per_msg",r => r.Number("Energy per message")),
-			("AvgPower_W",       r => r.Number("Average power")),
-			("EnergySource",     r => r.Text("Energy source")),
+			new("Throughput_Mbps",  "Throughput (wall clock)",          Kind.Num, r => r.Number("Throughput (wall clock)")),
+			new("Goodput_Mbps",     "Goodput (while draining)",         Kind.Num, r => r.Number("Goodput (while draining)")),
+			new("MsgPerSec",        "Message rate",                     Kind.Num, r => r.Number("Message rate")),
 
-			("NIC_sent_B",       r => r.Number("NIC bytes sent (host-wide)")),
-			("NIC_recv_B",       r => r.Number("NIC bytes received (host-wide)")),
-			("PayloadEff_pct",   r => r.Number("Payload efficiency")),
+			new("SentBytes",        "Data sent (payload)",              Kind.Num, r => r.Number("Data sent (payload)")),
+			new("RecvBytes",        "Data received (payload)",          Kind.Num, r => r.Number("Data received (payload)")),
+			new("ByteDiff",         "Byte difference (sent - received)",Kind.Num, r => r.Number("Byte difference (sent - received)")),
+			new("MeanMsgBytes",     "Mean message size",                Kind.Num, r => r.Number("Mean message size")),
 
-			("Lost",             r => r.Number("Lost messages (lower bound)")),
-			("Duplicates",       r => r.Number("Duplicates")),
-			("OutOfOrder",       r => r.Number("Out of order")),
-			("DeliveryRatio_pct",r => r.Number("Delivery ratio")),
+			new("CPU_s",            "CPU time",                         Kind.Num, r => r.Number("CPU time")),
+			new("CPU_ms_per_msg",   "CPU cost per message",             Kind.Num, r => r.Number("CPU cost per message")),
+			new("CPU_pct_core",     "CPU utilisation (of 1 core)",      Kind.Num, r => r.Number("CPU utilisation (of 1 core)")),
+			new("GCPause_ms",       "GC pause total",                   Kind.Num, r => r.Number("GC pause total")),
 
-			("Outage_s",         r => r.Number("Outage total")),
-			("PeakBacklog",      r => r.Number("Peak backlog")),
-			("Drain_s",          r => r.Number("Drain time (first->last msg)")),
-			("ClockOffset_ms",   r => r.Number("Clock offset vs reference")),
-			("File",             r => r.FileName)
+			new("PeakWS_B",         "Peak working set",                 Kind.Num, r => r.Number("Peak working set")),
+			new("WSDelta_B",        "Working set delta",                Kind.Num, r => r.Number("Working set delta")),
+			new("Alloc_B_per_msg",  "Allocated per message",            Kind.Num, r => r.Number("Allocated per message")),
+
+			new("Energy_J",         "Energy",                           Kind.Num, r => r.Number("Energy")),
+			new("Energy_mJ_per_msg","Energy per message",               Kind.Num, r => r.Number("Energy per message")),
+			new("AvgPower_W",       "Average power",                    Kind.Num, r => r.Number("Average power")),
+			new("EnergySource",     "Energy source",                    Kind.Txt, r => r.Text("Energy source")),
+
+			new("NIC_sent_B",       "NIC bytes sent (host-wide)",       Kind.Num, r => r.Number("NIC bytes sent (host-wide)")),
+			new("NIC_recv_B",       "NIC bytes received (host-wide)",   Kind.Num, r => r.Number("NIC bytes received (host-wide)")),
+			new("PayloadEff_pct",   "Payload efficiency",               Kind.Num, r => r.Number("Payload efficiency")),
+
+			new("Lost",             "Lost messages (lower bound)",      Kind.Num, r => r.Number("Lost messages (lower bound)")),
+			new("Duplicates",       "Duplicates",                       Kind.Num, r => r.Number("Duplicates")),
+			new("OutOfOrder",       "Out of order",                     Kind.Num, r => r.Number("Out of order")),
+			new("DeliveryRatio_pct","Delivery ratio",                   Kind.Num, r => r.Number("Delivery ratio")),
+
+			new("Outage_s",         "Outage total",                     Kind.Num, r => r.Number("Outage total")),
+			new("PeakBacklog",      "Peak backlog",                     Kind.Num, r => r.Number("Peak backlog")),
+			new("Drain_s",          "Drain time (first->last msg)",     Kind.Num, r => r.Number("Drain time (first->last msg)")),
+			new("ClockOffset_ms",   "Clock offset vs reference",        Kind.Num, r => r.Number("Clock offset vs reference")),
+			new("File",             null,                               Kind.Id,  r => r.FileName)
 		};
 
 		private const string Data = "RunData";
 
-		public static void Write(ExcelPackage package, List<RunRecord> records)
+		/// <summary>
+		/// Writes RunData and MainResults.
+		/// </summary>
+		/// <param name="externalNameOf">
+		/// Snapshot mode (default): pass null - RunData holds the values read off disk.
+		/// Linked mode: return the bracket file name (e.g. "Cloud_1024_Buffering....xlsx") that this
+		/// run's workbook is registered under, and every measurement cell becomes a live VLOOKUP into
+		/// that file's Summary sheet. The file must have been added via
+		/// <c>package.Workbook.ExternalLinks.AddExternalWorkbook</c> first.
+		/// </param>
+		public static void Write(ExcelPackage package, List<RunRecord> records,
+			Func<RunRecord, string?>? externalNameOf = null)
 		{
-			WriteRunData(package, records);
+			WriteRunData(package, records, externalNameOf);
 			WriteMainResults(package, records);
 		}
 
-		private static void WriteRunData(ExcelPackage package, List<RunRecord> records)
+		private static void WriteRunData(ExcelPackage package, List<RunRecord> records,
+			Func<RunRecord, string?>? externalNameOf)
 		{
 			var sheet = package.Workbook.Worksheets.Add(Data);
 
@@ -104,9 +138,23 @@ namespace Results
 									 .ThenBy(r => r.Program)
 									 .ThenBy(RepOf))
 			{
+				var external = externalNameOf?.Invoke(r);
+
 				for (var i = 0; i < Columns.Length; i++)
 				{
-					var v = Columns[i].Value(r);
+					var col = Columns[i];
+
+					// Linked mode: measured columns read the source file live, by metric name (so a
+					// producer log and a consumer log, which order their Summary rows differently,
+					// both resolve correctly). Identity columns stay literal - the aggregation filters
+					// on them, and they must be present even if a source file is temporarily missing.
+					if (external is not null && col.Kind != Kind.Id && col.Metric is not null)
+					{
+						sheet.Cells[row, i + 1].Formula = Vlookup(external, col.Metric);
+						continue;
+					}
+
+					var v = col.Value(r);
 
 					// NaN would poison every AVERAGEIFS downstream. A missing metric is left BLANK,
 					// which Excel's statistical functions ignore - as they should: absent is not zero.
@@ -132,6 +180,16 @@ namespace Results
 			sheet.View.FreezePanes(2, 1);
 			sheet.Cells[1, 1, row - 1, Columns.Length].AutoFitColumns();
 		}
+
+		/// <summary>
+		/// A live cross-workbook lookup of one metric by NAME. Reading by name rather than by cell
+		/// address is what lets one formula work against every source file regardless of how its
+		/// Summary rows are ordered. IFERROR keeps a metric a given file does not carry (a producer
+		/// log has no dwell, say) from poisoning the averages downstream - it reads as blank, which
+		/// Excel's statistics ignore.
+		/// </summary>
+		private static string Vlookup(string externalFile, string metric) =>
+			$"IFERROR(VLOOKUP(\"{metric}\",'[{externalFile}]Summary'!$A:$B,2,FALSE),\"\")";
 
 		private static void WriteMainResults(ExcelPackage package, List<RunRecord> records)
 		{
@@ -188,31 +246,33 @@ namespace Results
 				// an average.
 				sheet.Cells[row, 3].Formula = CountIfs(lastRow, net, bat, "Buffering");
 
-				// Latency, ms -> s.
-				sheet.Cells[row, 4].Formula = $"{AvgIfs(lastRow, net, bat, "Buffering", "LatencyMean_ms")}/1000";
-				sheet.Cells[row, 5].Formula = $"{StdevIfs(lastRow, net, bat, "Buffering", "LatencyMean_ms")}/1000";
-				sheet.Cells[row, 6].Formula = $"IF(C{row}>1,1.96*E{row}/SQRT(C{row}),0)";
+				// Latency, ms -> s. The /1000 lives INSIDE the IFERROR: a condition missing this
+				// program matches no rows, and "" / 1000 would otherwise be #VALUE!.
+				sheet.Cells[row, 4].Formula = AvgIfs(lastRow, net, bat, "Buffering", "LatencyMean_ms", 1000);
+				sheet.Cells[row, 5].Formula = StdevIfs(lastRow, net, bat, "Buffering", "LatencyMean_ms", 1000);
+				sheet.Cells[row, 6].Formula = $"IFERROR(IF(C{row}>1,1.96*E{row}/SQRT(C{row}),0),\"\")";
 
-				sheet.Cells[row, 7].Formula = $"{AvgIfs(lastRow, net, bat, "Queuing", "LatencyMean_ms")}/1000";
-				sheet.Cells[row, 8].Formula = $"{StdevIfs(lastRow, net, bat, "Queuing", "LatencyMean_ms")}/1000";
-				sheet.Cells[row, 9].Formula = $"IF(C{row}>1,1.96*H{row}/SQRT(C{row}),0)";
+				sheet.Cells[row, 7].Formula = AvgIfs(lastRow, net, bat, "Queuing", "LatencyMean_ms", 1000);
+				sheet.Cells[row, 8].Formula = StdevIfs(lastRow, net, bat, "Queuing", "LatencyMean_ms", 1000);
+				sheet.Cells[row, 9].Formula = $"IFERROR(IF(C{row}>1,1.96*H{row}/SQRT(C{row}),0),\"\")";
 
-				// Latency gain - the paper's Eq. (1).
-				sheet.Cells[row, 10].Formula = $"D{row}-G{row}";
-				sheet.Cells[row, 11].Formula = $"IF(D{row}>0,(D{row}-G{row})/D{row}*100,\"\")";
+				// Latency gain - the paper's Eq. (1). Blank (not #VALUE!) when a mechanism is absent.
+				sheet.Cells[row, 10].Formula = $"IFERROR(D{row}-G{row},\"\")";
+				sheet.Cells[row, 11].Formula = $"IFERROR(IF(D{row}>0,(D{row}-G{row})/D{row}*100,\"\"),\"\")";
 
 				// Do the two mechanisms' confidence intervals overlap? If they do, the gain in the
 				// column to the left is not distinguishable from noise, and saying so here is much
-				// harder to ignore than a footnote.
+				// harder to ignore than a footnote. A cell missing one mechanism has no comparison
+				// to make - it reads "n/a" rather than erroring.
 				sheet.Cells[row, 12].Formula =
-					$"IF(OR(C{row}<2,D{row}=0),\"too few reps\"," +
-					$"IF(AND(D{row}-F{row}<=G{row}+I{row},G{row}-I{row}<=D{row}+F{row}),\"NO - CIs overlap\",\"yes\"))";
+					$"IFERROR(IF(OR(C{row}<2,D{row}=\"\",G{row}=\"\",D{row}=0),\"too few reps\"," +
+					$"IF(AND(D{row}-F{row}<=G{row}+I{row},G{row}-I{row}<=D{row}+F{row}),\"NO - CIs overlap\",\"yes\")),\"n/a\")";
 
 				sheet.Cells[row, 13].Formula = AvgIfs(lastRow, net, bat, "Buffering", "Throughput_Mbps");
 				sheet.Cells[row, 14].Formula = AvgIfs(lastRow, net, bat, "Queuing", "Throughput_Mbps");
 
-				sheet.Cells[row, 15].Formula = $"{AvgIfs(lastRow, net, bat, "Buffering", "LatencyP95_ms")}/1000";
-				sheet.Cells[row, 16].Formula = $"{AvgIfs(lastRow, net, bat, "Queuing", "LatencyP95_ms")}/1000";
+				sheet.Cells[row, 15].Formula = AvgIfs(lastRow, net, bat, "Buffering", "LatencyP95_ms", 1000);
+				sheet.Cells[row, 16].Formula = AvgIfs(lastRow, net, bat, "Queuing", "LatencyP95_ms", 1000);
 
 				sheet.Cells[row, 17].Formula = AvgIfs(lastRow, net, bat, "Buffering", "Jitter_ms");
 				sheet.Cells[row, 18].Formula = AvgIfs(lastRow, net, bat, "Queuing", "Jitter_ms");
@@ -220,8 +280,8 @@ namespace Results
 				sheet.Cells[row, 19].Formula = AvgIfs(lastRow, net, bat, "Buffering", "CPU_ms_per_msg");
 				sheet.Cells[row, 20].Formula = AvgIfs(lastRow, net, bat, "Queuing", "CPU_ms_per_msg");
 
-				sheet.Cells[row, 21].Formula = $"{AvgIfs(lastRow, net, bat, "Buffering", "PeakWS_B")}/1048576";
-				sheet.Cells[row, 22].Formula = $"{AvgIfs(lastRow, net, bat, "Queuing", "PeakWS_B")}/1048576";
+				sheet.Cells[row, 21].Formula = AvgIfs(lastRow, net, bat, "Buffering", "PeakWS_B", 1048576);
+				sheet.Cells[row, 22].Formula = AvgIfs(lastRow, net, bat, "Queuing", "PeakWS_B", 1048576);
 
 				sheet.Cells[row, 23].Formula = AvgIfs(lastRow, net, bat, "Buffering", "Energy_mJ_per_msg");
 				sheet.Cells[row, 24].Formula = AvgIfs(lastRow, net, bat, "Queuing", "Energy_mJ_per_msg");
@@ -300,10 +360,18 @@ namespace Results
 		private static string CountIfs(int lastRow, string net, string batch, string program) =>
 			$"COUNTIFS({Criteria(lastRow, net, batch, program)})";
 
-		private static string AvgIfs(int lastRow, string net, string batch, string program, string metric)
+		/// <param name="divisor">
+		/// Unit conversion applied INSIDE the IFERROR (e.g. 1000 for ms->s, 1048576 for B->MB).
+		/// It must be inside: a condition missing this program matches no rows, AVERAGEIFS errors,
+		/// and scaling the "" that IFERROR would return (""/1000) is itself a #VALUE!.
+		/// </param>
+		private static string AvgIfs(int lastRow, string net, string batch, string program, string metric,
+			int divisor = 1)
 		{
 			var range = $"{Data}!${Col(metric)}$2:${Col(metric)}${lastRow}";
-			return $"IFERROR(AVERAGEIFS({range},{Criteria(lastRow, net, batch, program)}),\"\")";
+			var avg = $"AVERAGEIFS({range},{Criteria(lastRow, net, batch, program)})";
+			var scaled = divisor == 1 ? avg : $"{avg}/{divisor}";
+			return $"IFERROR({scaled},\"\")";
 		}
 
 		/// <summary>
@@ -313,7 +381,8 @@ namespace Results
 		/// older Excel. SUMPRODUCT does the same job as an ordinary formula that anyone can open,
 		/// read and edit without knowing that.
 		/// </summary>
-		private static string StdevIfs(int lastRow, string net, string batch, string program, string metric)
+		private static string StdevIfs(int lastRow, string net, string batch, string program, string metric,
+			int divisor = 1)
 		{
 			var m = $"{Data}!${Col(metric)}$2:${Col(metric)}${lastRow}";
 			var mask =
@@ -325,8 +394,10 @@ namespace Results
 
 			var n = $"SUMPRODUCT({mask})";
 			var mean = $"SUMPRODUCT({mask}*{m})/{n}";
+			var sd = $"SQRT(SUMPRODUCT({mask}*({m}-({mean}))^2)/({n}-1))";
+			var scaled = divisor == 1 ? sd : $"({sd})/{divisor}";
 
-			return $"IFERROR(IF({n}>1,SQRT(SUMPRODUCT({mask}*({m}-({mean}))^2)/({n}-1)),0),\"\")";
+			return $"IFERROR(IF({n}>1,{scaled},0),\"\")";
 		}
 
 		/// <summary>Repetition number, parsed out of the run label baked into the filename.</summary>

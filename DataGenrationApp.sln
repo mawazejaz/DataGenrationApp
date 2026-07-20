@@ -3,6 +3,8 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.9.34728.123
 MinimumVisualStudioVersion = 10.0.40219.1
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExperimentRunner", "ExperimentRunner\ExperimentRunner.csproj", "{0FBF1756-C9FC-470D-B677-ECEF355F87BD}"
+EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DataGenrationApp", "DataGenrationApp\DataGenrationApp.csproj", "{7D2B543F-9E08-442F-8026-E884192E98B7}"
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "RandomUser", "RandomUser\RandomUser.csproj", "{9F7B2572-D8AD-4C72-9FE1-03BC3BDE1F8F}"
@@ -14,8 +16,6 @@ EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "DataBuffering", "DataBuffering\DataBuffering.csproj", "{6E80850B-511A-426B-A195-E2EDDF8FBA47}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Results", "Results\Results.csproj", "{D7ED323C-E80B-410D-B399-70E56741F27A}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "ExperimentRunner", "ExperimentRunner\ExperimentRunner.csproj", "{0FBF1756-C9FC-470D-B677-ECEF355F87BD}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
