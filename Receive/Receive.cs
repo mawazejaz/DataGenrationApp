@@ -52,6 +52,11 @@ while (true)
 using var _ = connection;
 using var channel = connection.CreateModel();
 
+// A second channel used ONLY to sample queue depth from the watchdog thread. IModel is not
+// thread-safe, so the consuming channel above must never be touched off its own dispatch thread;
+// a dedicated channel lets the watchdog probe the broker without racing message delivery.
+using var probeChannel = connection.CreateModel();
+
 channel.QueueDeclare(queue: rabbit.QueueName,
 					 durable: false,
 					 exclusive: false,
@@ -119,9 +124,11 @@ consumer.Received += (_, ea) =>
 			SentUtc: data.Sendtime,
 			ReceivedUtc: receivedUtc));
 
-		// Ready messages still sitting in the broker - queue depth.
-		metrics.RecordBacklog((int)channel.MessageCount(rabbit.QueueName));
-
+		// Queue depth is sampled on the watchdog timer below, NOT here. channel.MessageCount is a
+		// synchronous queue.declare round-trip to the broker; called from inside this callback it
+		// blocked the dispatch thread on every message and capped the drain rate at ~4 msg/s, which
+		// turned transit latency into queue-residency time. Sampling it off-thread once a second
+		// measures the same depth without throttling delivery.
 		runLog.Append(data.Number, data.Email, sentBytes, receivedBytes, latencyMs);
 
 		if (no > stopAfter)
@@ -148,6 +155,22 @@ var idleWatch = Task.Run(async () =>
 	while (!done.Task.IsCompleted && !session.Token.IsCancellationRequested)
 	{
 		await Task.Delay(1000);
+
+		// Queue depth, sampled off the dispatch thread so the broker round-trip never throttles
+		// delivery. Only meaningful once messages are flowing; before the first arrival the count
+		// is just the full backlog waiting to be drained.
+		if (anyReceived)
+		{
+			try
+			{
+				metrics.RecordBacklog((int)probeChannel.MessageCount(rabbit.QueueName));
+			}
+			catch
+			{
+				// Broker momentarily unreachable (e.g. mid-reconnect in the off-net arm) - skip this
+				// sample rather than kill the watchdog; the next tick will pick it up.
+			}
+		}
 
 		if (anyReceived && DateTime.UtcNow - lastMessageAt > AppConfig.IdleTimeout)
 		{
